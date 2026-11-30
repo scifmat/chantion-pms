@@ -38,7 +38,7 @@ export const REVIEW_FORM_MAP = Object.freeze({
   },
   bidding: {
     '已投标': { title: '投标决策依据', options: ['方案达标', '价格有优势', '客户关系稳固', '其它'], default: '其它', descriptionTitle: '具体描述' },
-    '未投标': { title: '投标决策依据', options: ['技术不达标(废标)', '主动放弃(陪标/利润低)', '标书制作超时', '其它'], default: '其它', descriptionTitle: '具体描述' }
+    '未投标': { title: '投标决策依据', options: ['技术不达标(废标)', '主动放弃', '标书制作超时', '其它'], default: '其它', descriptionTitle: '具体描述' }
   },
   result: {
     '已中标': { title: '中标经验', options: ['价格优势', '技术领先', '商务条款契合', '客户关系好', '其它'], default: '其它', descriptionTitle: '具体描述' },

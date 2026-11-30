@@ -10,7 +10,6 @@
           <span>项目状态：<b>{{ row.status }}</b></span>
           <span>当前动态：<span class="pill">{{ row.internal_status }}</span></span>
           <span>负责人：{{ row.owner_username || '—' }}</span>
-          <span class="muted">置灰节点尚未发生；已结束项目可回到前面的节点补录</span>
         </div>
 
         <div class="timeline">

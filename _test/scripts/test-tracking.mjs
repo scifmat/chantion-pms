@@ -182,7 +182,7 @@ async function main() {
       pending.review_required === true && pending.review_category === '' && pending.review_reason === '',
       JSON.stringify({ required: pending.review_required, category: pending.review_category, reason: pending.review_reason }))
     const filled = await api('PUT', '/api/trackings/' + trackingId + '/review', {
-      internal_status: '未投标', review_category: '主动放弃(陪标/利润低)', review_reason: '产品不匹配', version: pending.version
+      internal_status: '未投标', review_category: '主动放弃', review_reason: '产品不匹配', version: pending.version
     }, tokenA)
     check('复盘接口写入失败原因成功', filled.status === 200, JSON.stringify(filled.data))
     const withReview = await myTrack(tokenA)
@@ -316,7 +316,7 @@ async function main() {
     check('投标阶段映射正确',
       M.bidding['已投标'].title === '投标决策依据' &&
       same(M.bidding['已投标'].options, ['方案达标', '价格有优势', '客户关系稳固', '其它']) &&
-      same(M.bidding['未投标'].options, ['技术不达标(废标)', '主动放弃(陪标/利润低)', '标书制作超时', '其它']),
+      same(M.bidding['未投标'].options, ['技术不达标(废标)', '主动放弃', '标书制作超时', '其它']),
       JSON.stringify(M.bidding))
     check('结果阶段映射正确',
       M.result['已中标'].title === '中标经验' &&
