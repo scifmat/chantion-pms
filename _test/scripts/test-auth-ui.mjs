@@ -171,7 +171,7 @@ async function main() {
     const uBtns = await evaluate(VISIBLE_BTNS)
     const uNav = await evaluate(VISIBLE_NAV)
     check('底部显示用户名 ui_tester', uSide.includes('ui_tester'), uSide)
-    check('底部显示「普通用户」标签', uSide.includes('普通用户'), uSide)
+    check('底部显示「用户」标签', uSide.includes('用户'), uSide)
     check('有「新增项目」按钮', uBtns.some(function (b) { return b.indexOf('新增项目') >= 0 }), JSON.stringify(uBtns))
     check('有「编辑」按钮', uBtns.includes('编辑'), JSON.stringify(uBtns))
     check('有「删除」按钮', uBtns.includes('删除'), JSON.stringify(uBtns))
@@ -189,7 +189,7 @@ async function main() {
     await setSession(adminToken, adminUser)
     const aSide = await evaluate("document.querySelector('.side-user-bar').textContent")
     const aNav = await evaluate(VISIBLE_NAV)
-    check('底部显示「管理员」标签', aSide.includes('管理员'), aSide)
+    check('底部显示「管理」标签', aSide.includes('管理'), aSide)
     check('侧栏显示「操作记录」', aNav.includes('操作记录'), JSON.stringify(aNav))
     check('侧栏显示「系统管理」', aNav.includes('系统管理'), JSON.stringify(aNav))
     check('侧栏已无「业务配置」', !aNav.includes('业务配置'), JSON.stringify(aNav))
@@ -212,7 +212,7 @@ async function main() {
     await cdp('Page.reload', { ignoreCache: true })
     await sleep(900)
     const rSide = await evaluate("document.querySelector('.side-user-bar').textContent")
-    check('刷新后仍显示管理员', rSide.includes('admin') && rSide.includes('管理员'), rSide)
+    check('刷新后仍显示管理标签', rSide.includes('admin') && rSide.includes('管理'), rSide)
 
     console.log('\n[E] 真实登录交互与 401 唤起登录框')
     // 清态回到访客，点「登录」按钮
@@ -235,7 +235,7 @@ async function main() {
     await evaluate("(function(){var bs=Array.from(document.querySelectorAll('.el-overlay .btn.primary'));var b=bs.find(x=>x.offsetParent!==null&&x.textContent.trim()==='登录');if(b)b.click();})()")
     await sleep(900)
     const afterLogin = await evaluate("document.querySelector('.side-user-bar').textContent")
-    check('登录成功后侧栏显示管理员', afterLogin.includes('admin') && afterLogin.includes('管理员'), afterLogin)
+    check('登录成功后侧栏显示管理标签', afterLogin.includes('admin') && afterLogin.includes('管理'), afterLogin)
     const loginClosed = await evaluate("!document.querySelector('.el-overlay') || document.querySelector('.el-overlay').offsetParent===null")
     check('登录成功后弹窗关闭', loginClosed, String(loginClosed))
 

@@ -20,6 +20,7 @@ const globalRouter = require('./routes/global');
 const exportRouter = require('./routes/export');
 const recycleRouter = require('./routes/recycle');
 const trackingsRouter = require('./routes/trackings');
+const notificationsRouter = require('./routes/notifications');
 
 const app = express();
 const PORT = Number(process.env.PORT || 3000);
@@ -43,6 +44,7 @@ app.use('/api/operation-logs', operationLogsRouter);
 app.use('/api/export', exportRouter);
 app.use('/api/recycle', recycleRouter);
 app.use('/api/trackings', trackingsRouter);
+app.use('/api/notifications', notificationsRouter);
 
 // 第 1 步为开发模式（Vite + Express 两个进程，靠代理打通）。
 // 生产形态预留：一旦前端打包出 client/dist，同一个进程即可同源托管页面，天然无跨域。

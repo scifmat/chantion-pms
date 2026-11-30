@@ -65,7 +65,19 @@ function authenticate(db, username, password) {
 
 function listUsers(db) {
   // 全局默认排序：最近更新的用户在前；同秒更新用 id 兜底
-  return db.prepare('SELECT id, username, role, created_at, updated_at, last_login_at FROM users ORDER BY updated_at DESC, id DESC').all();
+  // tracking_count：该用户名下有效跟进数，供用户管理页展示「转移跟进」入口（删除拦截仍由后端权威校验）
+  return db.prepare(
+    'SELECT u.id, u.username, u.role, u.created_at, u.updated_at, u.last_login_at, ' +
+    '(SELECT COUNT(*) FROM bid_trackings bt WHERE bt.owner_user_id = u.id AND bt.is_tracking = 1) AS tracking_count ' +
+    'FROM users u ORDER BY u.updated_at DESC, u.id DESC'
+  ).all();
+}
+
+/** 有效跟进数：is_tracking=1 才占用负责人（关闭跟进时 owner_user_id 已归零） */
+function countActiveTrackings(db, id) {
+  return db.prepare(
+    'SELECT COUNT(*) AS n FROM bid_trackings WHERE owner_user_id = ? AND is_tracking = 1'
+  ).get(Number(id)).n;
 }
 
 function validateUsername(username) {
@@ -124,11 +136,19 @@ function resetPassword(db, id, newPassword) {
   return { data: { reset: true } };
 }
 
-/** 删除用户：管理员与普通用户本人均不可删 */
+/** 删除用户：管理员账号不可删；名下仍有有效跟进时必须先转移（409） */
 function deleteUser(db, id) {
   const row = getRawById(db, id);
   if (!row) return { error: '用户不存在', notFound: true };
   if (row.role === ROLE_ADMIN) return { error: '管理员账号不可删除' };
+  const n = countActiveTrackings(db, row.id);
+  if (n > 0) {
+    return {
+      error: '该用户下还有 ' + n + ' 个跟进项目，请先转移',
+      conflict: true,
+      tracking_count: n
+    };
+  }
   db.prepare('DELETE FROM users WHERE id = ?').run(row.id);
   return { data: { deleted: true } };
 }
@@ -137,5 +157,5 @@ module.exports = {
   ROLE_ADMIN, ROLE_USER, SALT_ROUNDS,
   hashPassword, verifyPassword, seedAdmin, authenticate,
   listUsers, publicUser, createUser, changePassword, resetPassword, deleteUser,
-  getRawById
+  getRawById, countActiveTrackings
 };

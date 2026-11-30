@@ -315,6 +315,27 @@ export function resetUserPassword(id, password) {
 export function deleteUser(id) {
   return request('/users/' + encodeURIComponent(id), { method: 'DELETE' })
 }
+export function getUserTrackings(id) {
+  return request('/users/' + encodeURIComponent(id) + '/trackings')
+}
+export function transferTrackings(payload) {
+  return request('/trackings/transfer', { method: 'POST', body: JSON.stringify(payload) })
+}
+
+// 第 19 步：站内消息通知 ---------------------------------------------------
+// 轮询默认 silent401=true：挂机时 Token 过期只静默失败，绝不反复弹出登录框。
+export function getNotifications(params = {}, options = {}) {
+  const limit = params && params.limit ? '?limit=' + encodeURIComponent(params.limit) : ''
+  return request('/notifications' + limit, { silent401: options.silent401 !== false })
+}
+export function markNotificationsRead(ids) {
+  return request('/notifications/read', {
+    method: 'POST', body: JSON.stringify({ ids: ids || [] })
+  })
+}
+export function clearNotifications() {
+  return request('/notifications', { method: 'DELETE' })
+}
 
 // 第 17 步：系统级全局数据看板（战略驾驶舱）
 export function getGlobalStats(year, refresh) {

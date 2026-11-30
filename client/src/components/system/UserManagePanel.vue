@@ -9,30 +9,32 @@
     <div class="um-table-wrap">
       <table class="um-table">
         <thead>
-          <tr><th>用户名</th><th>角色</th><th>创建时间</th><th>最近登录</th><th class="col-frozen">操作</th></tr>
+          <tr><th>用户名</th><th>角色</th><th>创建时间</th><th>最近登录</th><th>跟进项目</th><th class="col-frozen">操作</th></tr>
         </thead>
         <tbody>
           <tr v-for="u in users" :key="u.id">
             <td>{{ u.username }}</td>
             <td>
               <span class="role-tag" :class="u.role === 'admin' ? 'admin' : 'normal'">
-                {{ u.role === 'admin' ? '管理员' : '普通用户' }}
+                {{ u.role === 'admin' ? '管理' : '用户' }}
               </span>
             </td>
             <td class="um-muted">{{ u.created_at }}</td>
             <td class="um-muted">{{ u.last_login_at || '—' }}</td>
+            <td :class="{ 'um-muted': !u.tracking_count }">{{ u.tracking_count || 0 }}</td>
             <td class="col-frozen">
+              <button v-if="u.tracking_count > 0" class="btn sm" @click="openTransfer(u)">转移跟进</button>
               <template v-if="u.role === 'admin'">
-                <span class="um-muted">—</span>
+                <span v-if="!u.tracking_count" class="um-muted">—</span>
               </template>
               <template v-else>
-                <button class="btn sm" @click="openReset(u)">重置密码</button>
+                <button class="btn sm" style="margin-left:6px" @click="openReset(u)">重置密码</button>
                 <button class="btn sm danger" style="margin-left:6px" @click="remove(u)">删除</button>
               </template>
             </td>
           </tr>
-          <tr v-if="loading"><td colspan="5" class="empty">正在读取…</td></tr>
-          <tr v-if="!loading && loadError"><td colspan="5" class="empty">{{ loadError }}</td></tr>
+          <tr v-if="loading"><td colspan="6" class="empty">正在读取…</td></tr>
+          <tr v-if="!loading && loadError"><td colspan="6" class="empty">{{ loadError }}</td></tr>
         </tbody>
       </table>
     </div>
@@ -51,7 +53,7 @@
         <div class="fld">
           <label>角色</label>
           <ElSelect v-model="addForm.role" style="width:100%">
-            <ElOption label="普通用户" value="user" />
+            <ElOption label="用户" value="user" />
           </ElSelect>
           <span class="auth-hint">管理员全局唯一，仅在系统初始化时生成，此处不开放创建。</span>
         </div>
@@ -82,6 +84,14 @@
         </button>
       </template>
     </ElDialog>
+
+    <!-- 批量转移跟进子弹窗（源用户固定，目标可选，含管理员） -->
+    <TransferTrackingsDialog
+      v-model:visible="transferOpen"
+      :from-user="transferTarget"
+      :users="users"
+      @done="load"
+    />
   </div>
 </template>
 
@@ -91,6 +101,7 @@ import { ElDialog, ElSelect, ElOption } from 'element-plus'
 import { getUsers, createUser, resetUserPassword, deleteUser } from '../../api.js'
 import { toastSuccess, toastError } from '../../utils/toast.js'
 import { confirmAction } from '../../utils/confirm.js'
+import TransferTrackingsDialog from '../system/TransferTrackingsDialog.vue'
 
 const props = defineProps({ active: { type: Boolean, default: false } })
 const users = ref([])
@@ -107,6 +118,10 @@ const resetOpen = ref(false)
 const resetTarget = ref(null)
 const resetPassword = ref('')
 const resetError = ref('')
+
+const transferOpen = ref(false)
+const transferTarget = ref(null)
+function openTransfer(u) { transferTarget.value = u; transferOpen.value = true }
 
 watch(function () { return props.active; }, function (on) {
   if (on && !loaded.value) load()

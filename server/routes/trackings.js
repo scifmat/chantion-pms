@@ -4,7 +4,7 @@
  */
 const express = require('express');
 const { db } = require('../db');
-const { requireLogin } = require('../auth');
+const { requireLogin, requireAdmin } = require('../auth');
 const T = require('../tracking');
 
 const router = express.Router();
@@ -32,6 +32,10 @@ function projectById(id) {
 function projectByTracking(t) {
   return db.prepare('SELECT row_id, project_no, project_name, status, detail FROM projects WHERE row_id = ? AND deleted = 0')
     .get(Number(t.project_id));
+}
+
+function userById(id) {
+  return db.prepare('SELECT id, username, role FROM users WHERE id = ?').get(Number(id));
 }
 
 // GET /api/trackings/summary —— 当前登录人的个人看板（注册在 /:id 之前）
@@ -75,6 +79,26 @@ router.post('/project/:projectId/release', (req, res) => {
   if (Number(t.owner_user_id) !== Number(req.user.id)) return fail(res, 403, '只有跟进负责人可以关闭跟进');
   if (!T.release(db, t, project, actor(req), T.nowText())) return fail(res, 409, '跟进状态已变化，请刷新后重试');
   res.json({ ok: true, data: { released: true } });
+});
+
+// POST /api/trackings/transfer —— 管理员批量转移跟进负责人（全局 guardWrite 对 /trackings 仅要求登录，
+// 因此这里必须路由级 requireAdmin 二次防御）。owner 更新 / 日志 / 双发站内信在同一事务内。
+router.post('/transfer', requireAdmin, (req, res) => {
+  const body = req.body || {};
+  const from = userById(body.fromUserId);
+  const to = userById(body.toUserId);
+  if (!from || !to) return fail(res, 404, '用户不存在');
+  try {
+    const r = T.transferOwnership(db, {
+      fromUser: from, toUser: to, actor: actor(req),
+      trackingIds: body.trackingIds, now: T.nowText()
+    });
+    if (r.status !== 200) return fail(res, r.status, r.message);
+    res.json({ ok: true, data: { transferred: r.changed, notification_ids: r.notification_ids } });
+  } catch (e) {
+    if (e && e.business) return fail(res, e.status || 400, e.message);
+    throw e;
+  }
 });
 
 // PUT /api/trackings/:id/internal —— 维护内部动态 / 跟进记录

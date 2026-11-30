@@ -4,6 +4,7 @@
  */
 const { writeLog } = require('./operation');
 const S = require('./trackingState');
+const N = require('./notifications');
 
 function nowText() {
   return new Date().toLocaleString('sv-SE', {
@@ -520,6 +521,86 @@ function release(db, t, project, user, now) {
 }
 
 /**
+ * 批量转移跟进负责人（管理员专用，路由层做 requireAdmin 二次校验）。
+ * 关键约定：owner 更新 + follow_log + version+1 + 操作日志 + 双发站内信全部放在同一个事务；
+ * 任一环节失败抛错回滚，绝不会出现「消息发了但项目没转」。
+ * version+1 让原负责人正打开着的编辑弹窗在保存时收到 409，防止旧数据覆盖转移结果。
+ */
+function transferOwnership(db, payload) {
+  const p = payload || {};
+  const from = p.fromUser || {};
+  const to = p.toUser || {};
+  const actor = p.actor || {};
+  const now = p.now || nowText();
+  if (!from.id || !to.id || !actor.username) return { status: 400, message: '参数不完整' };
+  if (Number(from.id) === Number(to.id)) return { status: 400, message: '原负责人与新负责人不能相同' };
+
+  const ids = Array.from(new Set(
+    (Array.isArray(p.trackingIds) ? p.trackingIds : []).map(Number).filter(function (x) {
+      return Number.isInteger(x) && x > 0;
+    })
+  ));
+  const targetIds = ids.length ? ids : db.prepare(
+    'SELECT id FROM bid_trackings WHERE owner_user_id = ? AND is_tracking = 1 ORDER BY id'
+  ).all(from.id).map(function (r) { return r.id; });
+  if (!targetIds.length) return { status: 400, message: '该用户暂无可转移的跟进项目' };
+
+  const summary = '跟进负责人由「' + from.username + '」转移给「' + to.username + '」';
+  const result = db.transaction(function () {
+    const rows = [];
+    const projectIds = [];
+    targetIds.forEach(function (id) {
+      const t = db.prepare(
+        'SELECT bt.*, p.project_no, p.project_name FROM bid_trackings bt ' +
+        'JOIN projects p ON p.row_id = bt.project_id WHERE bt.id = ?'
+      ).get(id);
+      if (!t || !t.is_tracking || Number(t.owner_user_id) !== Number(from.id)) {
+        const e = new Error('跟进记录 #' + id + ' 无效或不属于「' + from.username + '」');
+        e.business = true;
+        e.status = 400;
+        throw e;
+      }
+      rows.push(t);
+      projectIds.push(t.project_id);
+    });
+
+    rows.forEach(function (t) {
+      const followLog = capArray(parseArray(t.follow_log).concat([
+        { time: now, operator: actor.username, text: summary }
+      ]));
+      const r = db.prepare(
+        'UPDATE bid_trackings SET owner_user_id = ?, owner_username = ?, follow_log = ?, ' +
+        'version = version + 1, updated_at = ? ' +
+        'WHERE id = ? AND version = ? AND is_tracking = 1'
+      ).run(to.id, to.username, JSON.stringify(followLog), now, t.id, t.version);
+      if (!r.changes) {
+        const e = new Error('跟进「' + t.project_name + '」已被他人修改，请刷新后重试');
+        e.business = true;
+        e.status = 409;
+        throw e;
+      }
+      writeLog(db, {
+        project_no: t.project_no, project_name: t.project_name,
+        op_type: '跟进转移', summary: summary,
+        operator: actor.username, created_at: now,
+        source_key: sourceKey(t.id, 'transfer', now)
+      });
+    });
+
+    const notificationIds = N.notifyTransfer(db, {
+      fromUser: from, toUser: to, actor: actor,
+      count: rows.length,
+      trackingIds: rows.map(function (t) { return t.id; }),
+      projectIds: projectIds,
+      now: now
+    });
+    return { changed: rows.length, notification_ids: notificationIds };
+  })();
+
+  return Object.assign({ status: 200 }, result);
+}
+
+/**
  * 跟进维护：只写「当前动态 + 跟进记录」，绝不接收复盘字段。
  * 动态变化时旧复盘归档并清空活跃复盘；失败态只置 review_required=1，由前端提示去复盘/补录。
  */
@@ -585,6 +666,6 @@ function blockingOwner(db, projectId) {
 
 module.exports = {
   nowText, text, parseArray, computePatch, syncOne, syncActive, getFlags,
-  listRows, getRow, summary, claim, release, updateInternal, saveStage, getStages,
+  listRows, getRow, summary, claim, release, transferOwnership, updateInternal, saveStage, getStages,
   backfillStages, updateReview, blockingOwner
 };

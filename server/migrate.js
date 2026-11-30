@@ -13,6 +13,7 @@
 // 012：projects.notice_url —— 当前状态对应公告网址（由 detail 派生，随新增/编辑同事务更新）
 // 013：项目跟进 bid_trackings（project_id 关联 projects.row_id；derived_key 驱动状态自检）
 // 014：项目跟进阶段记录 bid_tracking_stages（四节点复盘/经验，当前阶段冗余到 bid_trackings）
+// 015：站内消息通知 notifications（跟进转交双发，接收人随用户删除级联清理）
 const fs = require('fs');
 const path = require('path');
 const { mergeDetail } = require('./detail');
@@ -138,6 +139,12 @@ const MIGRATIONS = [
     id: '014',
     tables: ['bid_tracking_stages'],
     ddl: 'tracking-stages-schema.sql'
+  },
+  {
+    // 015：站内消息通知表。DDL 单一来源 notifications-schema.sql
+    id: '015',
+    tables: ['notifications'],
+    ddl: 'notifications-schema.sql'
   }
 ];
 

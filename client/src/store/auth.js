@@ -30,7 +30,7 @@ export const isAdmin = computed(() => isLoggedIn.value && auth.user.role === 'ad
 export const canWrite = computed(() => isLoggedIn.value)
 export const roleLabel = computed(() => {
   if (!isLoggedIn.value) return '访客'
-  return auth.user.role === 'admin' ? '管理员' : '普通用户'
+  return auth.user.role === 'admin' ? '管理' : '用户'
 })
 
 // 弹窗开关：登录框由 api.js 收到 401 时自动唤起，也可由侧边栏手动打开

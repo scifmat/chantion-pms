@@ -21,7 +21,7 @@
         </div>
       </div>
 
-      <!-- 侧边栏底部：访客显示登录入口，已登录显示用户信息与下拉菜单 -->
+      <!-- 侧边栏底部：用户卡片（铃铛已整合进卡片内部，底部由 sidebar-nav 顶到最下方） -->
       <SideUserBar />
     </aside>
 
@@ -107,7 +107,7 @@
 </template>
 
 <script setup>
-import { ref, computed, onMounted, watch } from 'vue'
+import { ref, computed, onMounted, onUnmounted, watch } from 'vue'
 import zhCn from 'element-plus/es/locale/lang/zh-cn'
 import {
   List, OfficeBuilding, Briefcase, Trophy, Clock, Setting, DataAnalysis, Delete, Flag
@@ -131,6 +131,9 @@ import { systemName, customLogoUrl } from './store/system.js'
 import { isLoggedIn, isAdmin, auth, clearSession } from './store/auth.js'
 import { readUiState, saveUiState } from './store/uiState.js'
 import { getMe } from './api.js'
+import {
+  notifications, fetchNotifications, resetNotifications
+} from './store/notifications.js'
 
 // 导航项：label 同时作为 current 的标识与各视图 v-show 的判断依据，勿改字面值
 // 第 16 步权限：操作记录对访客隐藏；系统管理仅管理员可见（原「业务配置」入口已并入其中）
@@ -175,12 +178,41 @@ const detailId = ref(null)
 const detailFrom = ref('项目列表')  // 详情页返回时回到来源入口（项目列表 / 项目跟进）
 const listRefresh = ref(0)   // 详情页保存后 +1，列表只重新 load 数据，不动 filters
 
+// 站内消息：60 秒轮询 + 登录 / 回到前台 / 导航切换补拉。
+// 轮询走 silent401，Token 过期只静默失败；导航切换 15 秒内不重复请求。
+let notifTimer = null
+let lastNotifAttempt = 0
+function refreshNotifications(force) {
+  if (!isLoggedIn.value) return
+  const now = Date.now()
+  if (!force && (now - lastNotifAttempt < 15000 || now - notifications.lastFetchedAt < 15000)) return
+  lastNotifAttempt = now
+  fetchNotifications()
+}
+function onVisibility() {
+  if (document.visibilityState === 'visible') refreshNotifications(true)
+}
+
 // 刷新页面后静默校验本地会话：Token 有效则保留，失效则清态（不弹全局登录框）
 onMounted(function () {
   if (auth.token) {
-    getMe().catch(function () { clearSession() })
+    getMe().then(function () { refreshNotifications(true) }).catch(function () { clearSession() })
   }
+  notifTimer = setInterval(function () { refreshNotifications(true) }, 60 * 1000)
+  document.addEventListener('visibilitychange', onVisibility)
 })
+onUnmounted(function () {
+  if (notifTimer) clearInterval(notifTimer)
+  document.removeEventListener('visibilitychange', onVisibility)
+})
+
+// 登录立即拉消息；退出登录清空本地消息状态，避免换账号看到上一人的通知
+watch(isLoggedIn, function (on) {
+  if (!on) resetNotifications()
+  else refreshNotifications(true)
+})
+// 导航切换轻量补拉（15 秒节流），与常驻 v-show 视图切换同频
+watch(current, function () { refreshNotifications(false) })
 
 // 退出登录后若当前停在受限入口，自动回到项目列表，避免视图与导航不一致
 watch([isLoggedIn, isAdmin], function () {

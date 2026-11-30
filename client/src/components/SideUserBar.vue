@@ -5,6 +5,10 @@
       <div class="su-avatar">{{ avatarText }}</div>
       <span class="su-name">{{ auth.user.username }}</span>
       <span class="su-role" :class="isAdmin ? 'admin' : 'normal'">{{ roleLabel }}</span>
+      <!-- 铃铛独立包裹并阻止冒泡：点击只弹通知，不会触发外层用户下拉菜单 -->
+      <div class="su-bell-wrap" @click.stop>
+        <NotificationBell />
+      </div>
       <el-icon class="su-caret"><ArrowDown /></el-icon>
     </div>
     <template #dropdown>
@@ -40,6 +44,7 @@
 import { computed } from 'vue'
 import { ElDropdown, ElDropdownMenu, ElDropdownItem, ElMessageBox } from 'element-plus'
 import { ArrowDown, ArrowRight } from '@element-plus/icons-vue'
+import NotificationBell from './NotificationBell.vue'
 import { auth, isLoggedIn, isAdmin, roleLabel, showLogin, showPassword, clearSession } from '../store/auth.js'
 import { toastSuccess } from '../utils/toast.js'
 

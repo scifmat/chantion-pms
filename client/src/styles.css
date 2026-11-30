@@ -395,6 +395,8 @@ body > .el-overlay-message,
 .su-role{display:inline-block;flex:none;font-size:10px;line-height:16px;padding:0 4px;border-radius:4px;white-space:nowrap}
 .su-role.admin{background:#6b4a1f;color:#ffcf8a;border:1px solid rgba(255,207,138,.28)}
 .su-role.normal{background:#1d3a5c;color:#8fc0ff;border:1px solid rgba(143,192,255,.28)}
+/* 铃铛嵌在用户名/角色与下拉箭头之间：固定宽度不挤占用户名，@click.stop 隔离下拉触发器 */
+.su-bell-wrap{flex:none;display:flex;align-items:center;justify-content:center;line-height:1}
 .su-caret{flex:none;font-size:12px;color:#8a94a6;display:flex;align-items:center;margin-left:auto}
 /* 访客态：与已登录卡片同高同边距，整卡即幽灵按钮，没有独立蓝色登录按钮 */
 .guest-card{width:100%;box-sizing:border-box;gap:8px}

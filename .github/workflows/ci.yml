@@ -71,7 +71,7 @@ jobs:
           node _test/scripts/test-querybuilder.mjs
 
       # 集成测试：各自复制 fixture 到独立测试库并起独立后端。
-      # 固定端口 3100~3117，必须串行；CDP 浏览器测试依赖本地 Chrome，CI 不运行。
+      # 每个脚本使用互不冲突的固定端口，必须串行；CDP 浏览器测试依赖本地 Chrome，CI 不运行。
       - name: Integration tests
         run: |
           node _test/scripts/test-auth.mjs
@@ -95,6 +95,7 @@ jobs:
           node _test/scripts/test-self-rename.mjs
           node _test/scripts/test-system-settings.mjs
           node _test/scripts/test-year-filter.mjs
+          node _test/scripts/test-transfer-notifications.mjs
 
       - name: Upload diagnostics on failure
         if: failure()
