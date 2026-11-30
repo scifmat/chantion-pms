@@ -79,6 +79,35 @@ const STAGES = Object.freeze([
 const STAGE_ORDER = STAGES.map(function (s) { return s.key; });
 const STAGE_BY_KEY = Object.freeze(STAGES.reduce(function (m, s) { m[s.key] = s; return m; }, {}));
 
+// 复盘表单严映射：与前端 utils/tracking.js 的 REVIEW_FORM_MAP 保持一致。
+// 后端用它做分类合法性校验与默认值兜底，不再依赖 config_options.review_reason。
+const REVIEW_FORMS = Object.freeze({
+  evaluation: {
+    '评估中': { title: '评估结论', options: ['准备投标', '放弃投标', '其它'], defaultValue: '其它', descriptionTitle: '具体描述' }
+  },
+  registration: {
+    '已报名': { title: '报名决策依据', options: ['主动跟进', '客户邀约', '同行推荐', '其它'], defaultValue: '其它', descriptionTitle: '具体描述' },
+    '未报名': { title: '报名决策依据', options: ['资质不符', '预算太低', '精力/排期不足', '客户关系不到位', '其它'], defaultValue: '其它', descriptionTitle: '具体描述' }
+  },
+  bidding: {
+    '已投标': { title: '投标决策依据', options: ['方案达标', '价格有优势', '客户关系稳固', '其它'], defaultValue: '其它', descriptionTitle: '具体描述' },
+    '未投标': { title: '投标决策依据', options: ['技术不达标(废标)', '主动放弃(陪标/利润低)', '标书制作超时', '其它'], defaultValue: '其它', descriptionTitle: '具体描述' }
+  },
+  result: {
+    '已中标': { title: '中标经验', options: ['价格优势', '技术领先', '商务条款契合', '客户关系好', '其它'], defaultValue: '其它', descriptionTitle: '具体描述' },
+    '未中标': { title: '丢标原因', options: ['价格劣势', '技术不达标', '商务条款不符', '对手有内定', '其它'], defaultValue: '其它', descriptionTitle: '具体描述' },
+    '已流标': { title: '流标原因', options: ['甲方需求变更', '预算调整', '有效投标人不足', '项目终止', '其它'], defaultValue: '项目终止', descriptionTitle: '具体描述' }
+  }
+});
+const FALLBACK_REVIEW_FORM = Object.freeze({
+  title: '复盘分类', options: ['其它'], defaultValue: '其它', descriptionTitle: '具体描述'
+});
+
+function reviewForm(stageKey, internal) {
+  const byInternal = REVIEW_FORMS[stageKey] || {};
+  return byInternal[internal] || FALLBACK_REVIEW_FORM;
+}
+
 function text(v) { return String(v == null ? '' : v).trim(); }
 
 /** 日期补成当天 23:59:59；日期时间补秒。返回 '' 表示无法解析。 */
@@ -222,7 +251,7 @@ function daysUntil(deadline, now) {
 
 module.exports = {
   STAGE_FOLLOWING, STAGE_ENDED, INTERNAL, STATUS_RANK, ALLOWED,
-  STAGES, STAGE_ORDER, STAGE_BY_KEY,
+  STAGES, STAGE_ORDER, STAGE_BY_KEY, REVIEW_FORMS, reviewForm,
   FOLLOWING_INTERNALS, ENDED_INTERNALS, REVIEW_REQUIRED, TODO_WINDOW_DAYS,
   text, normDeadline, parseDetail, bucketOf, expectedOf, isResetSwitch,
   allowedForDerivedKey, historyAllowedFor, stagesAllowedFor, stageInternalValid, stageForInternal,

@@ -182,7 +182,7 @@ async function main() {
       pending.review_required === true && pending.review_category === '' && pending.review_reason === '',
       JSON.stringify({ required: pending.review_required, category: pending.review_category, reason: pending.review_reason }))
     const filled = await api('PUT', '/api/trackings/' + trackingId + '/review', {
-      internal_status: '未投标', review_category: '内部主动放弃', review_reason: '产品不匹配', version: pending.version
+      internal_status: '未投标', review_category: '主动放弃(陪标/利润低)', review_reason: '产品不匹配', version: pending.version
     }, tokenA)
     check('复盘接口写入失败原因成功', filled.status === 200, JSON.stringify(filled.data))
     const withReview = await myTrack(tokenA)
@@ -209,7 +209,7 @@ async function main() {
     }, tokenA)
     r = await myTrack(tokenA)
     const refill = await api('PUT', '/api/trackings/' + trackingId + '/review', {
-      internal_status: '未中标', review_category: '内部主动放弃', review_reason: '再次评估后决定落标', version: r.version
+      internal_status: '未中标', review_category: '价格劣势', review_reason: '再次评估后决定落标', version: r.version
     }, tokenA)
     check('补填活跃复盘成功', refill.status === 200, JSON.stringify(refill.data))
     r = await myTrack(tokenA)
@@ -297,10 +297,34 @@ async function main() {
 
     console.log('\n[K] 复盘编辑器：分类联动 / 历史补录 / 防呆')
     const cfg = await api('GET', '/api/config/options')
-    const reasonOptions = cfg.data.data.groups.review_reason || []
-    check('review_reason 分组下发到前端',
-      ['价格劣势', '价格优势', '技术领先', '项目终止'].every(function (x) { return reasonOptions.indexOf(x) >= 0 }),
-      JSON.stringify(reasonOptions))
+    check('review_reason 已从配置接口移除', !cfg.data.data.groups.review_reason,
+      JSON.stringify(Object.keys(cfg.data.data.groups)))
+    const utilUrl = pathToFileURL(path.join(ROOT, 'client/src/utils/tracking.js')).href
+    const U = await import(utilUrl)
+    const M = U.REVIEW_FORM_MAP
+    const same = function (a, b) { return JSON.stringify(a) === JSON.stringify(b) }
+    check('评估阶段映射正确',
+      M.evaluation['评估中'].title === '评估结论' &&
+      same(M.evaluation['评估中'].options, ['准备投标', '放弃投标', '其它']) &&
+      M.evaluation['评估中'].default === '其它' && M.evaluation['评估中'].descriptionTitle === '具体描述',
+      JSON.stringify(M.evaluation))
+    check('报名阶段映射正确',
+      M.registration['已报名'].title === '报名决策依据' &&
+      same(M.registration['已报名'].options, ['主动跟进', '客户邀约', '同行推荐', '其它']) &&
+      same(M.registration['未报名'].options, ['资质不符', '预算太低', '精力/排期不足', '客户关系不到位', '其它']),
+      JSON.stringify(M.registration))
+    check('投标阶段映射正确',
+      M.bidding['已投标'].title === '投标决策依据' &&
+      same(M.bidding['已投标'].options, ['方案达标', '价格有优势', '客户关系稳固', '其它']) &&
+      same(M.bidding['未投标'].options, ['技术不达标(废标)', '主动放弃(陪标/利润低)', '标书制作超时', '其它']),
+      JSON.stringify(M.bidding))
+    check('结果阶段映射正确',
+      M.result['已中标'].title === '中标经验' &&
+      M.result['未中标'].title === '丢标原因' &&
+      same(M.result['未中标'].options, ['价格劣势', '技术不达标', '商务条款不符', '对手有内定', '其它']) &&
+      M.result['已流标'].title === '流标原因' &&
+      M.result['已流标'].default === '项目终止',
+      JSON.stringify(M.result))
 
     const second = await createProject(tokenA, 'TRACK-002', '复盘补录测试项目')
     check('创建第二个测试项目', second.status === 201, JSON.stringify(second.data))
@@ -322,7 +346,7 @@ async function main() {
       }), JSON.stringify(row2.stages.map(function (s) { return s.key })))
     check('未到的结果节点置灰', row2.stages.find(function (s) { return s.key === 'result' }).reached === false)
     const saveEval = await api('PUT', '/api/trackings/' + row2.id + '/stages/evaluation', {
-      internal_status: '评估中', review_category: '内部主动放弃', review_reason: '初步评估不适配', version: row2.version
+      internal_status: '评估中', review_category: '其它', review_reason: '初步评估不适配', version: row2.version
     }, tokenA)
     check('评估节点复盘成功', saveEval.status === 200, JSON.stringify(saveEval.data))
     const afterEval = saveEval.data.data
@@ -330,13 +354,18 @@ async function main() {
     check('评估节点显示已复盘', evalStage.reviewed && evalStage.review_reason === '初步评估不适配', JSON.stringify(evalStage))
     check('历史节点复盘不改变当前动态', afterEval.internal_status === row2.internal_status,
       row2.internal_status + ' → ' + afterEval.internal_status)
+    const badCategory = await api('PUT', '/api/trackings/' + row2.id + '/stages/bidding', {
+      internal_status: '已投标', review_category: '价格劣势', review_reason: '跨阶段分类', version: afterEval.version
+    }, tokenA)
+    check('后端拒绝跨阶段分类', badCategory.status === 400 && badCategory.data.message.indexOf('不支持') >= 0,
+      JSON.stringify(badCategory.data))
     const saveCurrent = await api('PUT', '/api/trackings/' + row2.id + '/stages/bidding', {
-      internal_status: '已投标', review_category: '价格优势', review_reason: '方案匹配度高', version: afterEval.version
+      internal_status: '已投标', review_category: '方案达标', review_reason: '方案匹配度高', version: afterEval.version
     }, tokenA)
     check('当前节点复盘并改动态成功', saveCurrent.status === 200, JSON.stringify(saveCurrent.data))
     const afterCurrent = saveCurrent.data.data
     check('当前节点复盘同步全局动态',
-      afterCurrent.internal_status === '已投标' && afterCurrent.review_category === '价格优势',
+      afterCurrent.internal_status === '已投标' && afterCurrent.review_category === '方案达标',
       JSON.stringify({ internal: afterCurrent.internal_status, category: afterCurrent.review_category }))
     const futureNode = await api('PUT', '/api/trackings/' + row2.id + '/stages/result', {
       internal_status: '已中标', review_category: '价格优势', review_reason: '尚未发生', version: afterCurrent.version
@@ -350,27 +379,23 @@ async function main() {
       (future.data.message.indexOf('尚未发生') >= 0 || future.data.message.indexOf('不允许') >= 0),
       JSON.stringify(future.data))
 
-    const utilUrl = pathToFileURL(path.join(ROOT, 'client/src/utils/tracking.js')).href
-    const U = await import(utilUrl)
-    check('已投标 → 成功经验分类', U.reviewKind('已投标') === 'positive' && U.categoryLabel('已投标') === '成功经验分类')
-    check('未中标 → 失败原因分类', U.reviewKind('未中标') === 'negative' && U.categoryLabel('未中标') === '失败原因分类')
-    check('已流标 → 流标原因分类', U.reviewKind('已流标') === 'float' && U.categoryLabel('已流标') === '流标原因分类')
-    const positiveCats = U.categoriesFor('已投标', reasonOptions)
-    check('成功经验选项来自配置且排除负面项',
-      positiveCats.indexOf('价格优势') >= 0 && positiveCats.indexOf('价格劣势') < 0, JSON.stringify(positiveCats))
+    check('映射帮助函数按阶段取配置',
+      U.categoryTitle('bidding', '已投标') === '投标决策依据' &&
+      U.categoryDefault('result', '已流标') === '项目终止' &&
+      U.descriptionTitle('result', '未中标') === '具体描述')
     check('内部动态自动推导跟进状态',
       U.stageForInternal('已投标') === '跟进中' && U.stageForInternal('已中标') === '已结束')
 
     const backfill = await api('PUT', '/api/trackings/' + row2.id + '/review', {
       follow_stage: '已结束', internal_status: '已投标',
-      review_category: '价格优势', review_reason: '报价具有竞争力，方案匹配度高', version: afterCurrent.version
+      review_category: '方案达标', review_reason: '报价具有竞争力，方案匹配度高', version: afterCurrent.version
     }, tokenA)
     check('历史补录已投标成功', backfill.status === 200, JSON.stringify(backfill.data))
     const afterBackfill = (await api('GET', '/api/trackings', undefined, tokenA)).data.data.find(function (x) {
       return x.project_id === pid2
     })
     check('补录后动态与成功经验已保存',
-      afterBackfill.internal_status === '已投标' && afterBackfill.review_category === '价格优势',
+      afterBackfill.internal_status === '已投标' && afterBackfill.review_category === '方案达标',
       JSON.stringify({ internal: afterBackfill.internal_status, category: afterBackfill.review_category }))
     check('/review 忽略手选跟进状态，仍由动态推导', afterBackfill.follow_stage === '跟进中', afterBackfill.follow_stage)
     check('补录已写入跟进时间线',
@@ -391,7 +416,7 @@ async function main() {
     const beforeEval3 = await findThird()
     check('完成招标默认未中标', beforeEval3.internal_status === '未中标', beforeEval3.internal_status)
     const saveEval3 = await api('PUT', '/api/trackings/' + beforeEval3.id + '/stages/evaluation', {
-      internal_status: '评估中', review_category: '内部主动放弃', review_reason: '早期评估不适配', version: beforeEval3.version
+      internal_status: '评估中', review_reason: '早期评估不适配', version: beforeEval3.version
     }, tokenA)
     check('完成招标项目可补录评估节点', saveEval3.status === 200, JSON.stringify(saveEval3.data))
     const afterEval3 = await findThird()
@@ -400,6 +425,7 @@ async function main() {
       JSON.stringify({ reason: afterEval3.review_reason, required: afterEval3.review_required }))
     const evalNode3 = afterEval3.stages.find(function (s) { return s.key === 'evaluation' })
     check('评估节点自身已记录复盘', evalNode3.reviewed && evalNode3.review_reason === '早期评估不适配', JSON.stringify(evalNode3))
+    check('空分类自动使用映射默认值', evalNode3.review_category === '其它', evalNode3.review_category)
 
     console.log('\n[K3] 项目详情接口下发跟进阶段')
     const detail3 = await api('GET', '/api/projects/' + pid3, undefined, tokenA)
@@ -429,6 +455,9 @@ async function main() {
       trackingListSrc.indexOf('>跟进维护</button>') < 0)
     check('时间线弹窗按节点渲染', timelineSrc.indexOf('timeline-item') >= 0 &&
       timelineSrc.indexOf('saveStageReview') >= 0 && timelineSrc.indexOf('去复盘') >= 0)
+    check('复盘表单不再读取配置分组',
+      timelineSrc.indexOf("opts('review_reason')") < 0 && timelineSrc.indexOf('reviewForm') >= 0 &&
+      !fs.readFileSync(path.join(ROOT, 'client/src/utils/options.js'), 'utf8').includes('review_reason'))
     check('旧弹窗组件已移除',
       !fs.existsSync(path.join(ROOT, 'client/src/components/tracking/TrackingEditDialog.vue')) &&
       !fs.existsSync(path.join(ROOT, 'client/src/components/tracking/ReviewDialog.vue')))

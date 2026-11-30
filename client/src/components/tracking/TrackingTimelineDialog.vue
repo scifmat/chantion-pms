@@ -54,15 +54,15 @@
                     </select>
                   </div>
                   <div class="fld">
-                    <label>{{ categoryLabelText(s.key) }}</label>
+                    <label>{{ titleFor(s.key) }}</label>
                     <select v-model="form[s.key].review_category">
                       <option value="">请选择</option>
-                      <option v-for="c in categoryOptions(s.key)" :key="c" :value="c">{{ c }}</option>
+                      <option v-for="c in optionsFor(s.key)" :key="c" :value="c">{{ c }}</option>
                     </select>
                   </div>
                 </div>
                 <div class="fld">
-                  <label>具体原因 / 经验说明</label>
+                  <label>{{ descriptionFor(s.key) }}</label>
                   <textarea v-model="form[s.key].review_reason" rows="3" placeholder="请填写该阶段的原因或可复用经验"></textarea>
                   <span v-if="form[s.key].internal_status === '已流标'" class="muted tip">
                     已自动读取项目主表「终止原因」，可编辑补充。
@@ -91,16 +91,12 @@
 import { ref, reactive } from 'vue'
 import { saveStageReview } from '../../api.js'
 import { bumpDataVersion } from '../../store/dataVersion.js'
-import { opts } from '../../utils/options.js'
-import {
-  TRACK_INTERNAL, needsReview, categoriesFor, categoryLabel
-} from '../../utils/tracking.js'
+import { TRACK_INTERNAL, needsReview, reviewForm } from '../../utils/tracking.js'
 import { toastError, toastSuccess } from '../../utils/toast.js'
 
 const props = defineProps({ row: { type: Object, required: true } })
 const emit = defineEmits(['close'])
 
-const allCategories = opts('review_reason')
 const stages = ref((props.row.stages || []).map(function (s) { return Object.assign({}, s) }))
 const editing = ref('')
 const saving = ref(false)
@@ -108,27 +104,35 @@ const currentVersion = ref(props.row.version)
 const form = reactive({})
 
 stages.value.forEach(function (s) {
+  const cfg = reviewForm(s.key, s.internal_status)
   const floated = s.internal_status === TRACK_INTERNAL.FLOATED
   form[s.key] = {
     internal_status: s.internal_status,
-    review_category: s.review_category || (floated ? '项目终止' : ''),
+    review_category: s.review_category || cfg.default,
     review_reason: s.review_reason || (floated ? (props.row.terminate_reason || '') : '')
   }
 })
 
-function categoryOptions(stageKey) {
-  return categoriesFor(form[stageKey].internal_status, allCategories)
+function cfgFor(stageKey) {
+  return reviewForm(stageKey, form[stageKey].internal_status)
 }
-function categoryLabelText(stageKey) {
-  return categoryLabel(form[stageKey].internal_status)
+function optionsFor(stageKey) {
+  return cfgFor(stageKey).options
+}
+function titleFor(stageKey) {
+  return cfgFor(stageKey).title
+}
+function descriptionFor(stageKey) {
+  return cfgFor(stageKey).descriptionTitle
 }
 function onInternalChange(stageKey) {
   const f = form[stageKey]
+  const cfg = cfgFor(stageKey)
   if (f.internal_status === TRACK_INTERNAL.FLOATED) {
-    f.review_category = '项目终止'
+    f.review_category = cfg.default
     if (!f.review_reason) f.review_reason = props.row.terminate_reason || ''
-  } else if (categoryOptions(stageKey).indexOf(f.review_category) < 0) {
-    f.review_category = ''
+  } else if (cfg.options.indexOf(f.review_category) < 0) {
+    f.review_category = cfg.default
   }
 }
 
@@ -143,12 +147,12 @@ async function submit(s) {
     toastError('该阶段不允许此内部动态')
     return
   }
-  if (!f.review_category || categoryOptions(s.key).indexOf(f.review_category) < 0) {
-    toastError('请选择' + categoryLabelText(s.key))
+  if (!f.review_category || optionsFor(s.key).indexOf(f.review_category) < 0) {
+    toastError('请选择' + titleFor(s.key))
     return
   }
   if (!String(f.review_reason).trim()) {
-    toastError('请填写具体原因 / 经验说明')
+    toastError('请填写' + descriptionFor(s.key))
     return
   }
   saving.value = true

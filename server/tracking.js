@@ -315,13 +315,14 @@ function saveStage(db, t, project, stageKey, payload, now) {
   if (allowed.indexOf(internal) < 0) {
     return { status: 400, message: '该阶段不允许「' + internal + '」这一内部动态' };
   }
-  let category = text(payload.review_category);
+  const form = S.reviewForm(stageKey, internal);
+  let category = text(payload.review_category) || form.defaultValue;
   let reason = text(payload.review_reason);
-  if (internal === S.INTERNAL.FLOATED) {
-    if (!category) category = '项目终止';
-    if (!reason) reason = exp.terminateReason;
+  if (form.options.indexOf(category) < 0) {
+    return { status: 400, message: '「' + form.title + '」不支持「' + category + '」这一分类' };
   }
-  if (!category || !reason) return { status: 400, message: '复盘分类与具体原因/经验说明均为必填' };
+  if (internal === S.INTERNAL.FLOATED && !reason) reason = exp.terminateReason;
+  if (!reason) return { status: 400, message: '具体描述为必填' };
 
   const internalChanged = !old || old.internal_status !== internal;
   const reviewChanged = !old || old.review_reason !== reason || old.review_category !== category;

@@ -26,38 +26,49 @@ export const ENDED_INTERNALS = [
   TRACK_INTERNAL.FLOATED
 ]
 
-// 同一 config_options 分组 review_reason，按内部动态联动过滤
-export const REVIEW_CATEGORY_GROUPS = {
-  negative: ['价格劣势', '技术不达标', '资质不符', '商务条款不符', '内部主动放弃', '无合适产品', '其他'],
-  positive: ['价格优势', '技术领先', '资质完备', '商务条款灵活', '响应及时', '产品匹配度高', '其他'],
-  float: ['项目终止', '其他']
+// 复盘表单严映射：按「阶段 + 内部动态」决定分类标题、选项、默认值与描述标题。
+// 不再从 config_options.review_reason 读取；与后端 trackingState.REVIEW_FORMS 保持一致。
+export const REVIEW_FORM_MAP = Object.freeze({
+  evaluation: {
+    '评估中': { title: '评估结论', options: ['准备投标', '放弃投标', '其它'], default: '其它', descriptionTitle: '具体描述' }
+  },
+  registration: {
+    '已报名': { title: '报名决策依据', options: ['主动跟进', '客户邀约', '同行推荐', '其它'], default: '其它', descriptionTitle: '具体描述' },
+    '未报名': { title: '报名决策依据', options: ['资质不符', '预算太低', '精力/排期不足', '客户关系不到位', '其它'], default: '其它', descriptionTitle: '具体描述' }
+  },
+  bidding: {
+    '已投标': { title: '投标决策依据', options: ['方案达标', '价格有优势', '客户关系稳固', '其它'], default: '其它', descriptionTitle: '具体描述' },
+    '未投标': { title: '投标决策依据', options: ['技术不达标(废标)', '主动放弃(陪标/利润低)', '标书制作超时', '其它'], default: '其它', descriptionTitle: '具体描述' }
+  },
+  result: {
+    '已中标': { title: '中标经验', options: ['价格优势', '技术领先', '商务条款契合', '客户关系好', '其它'], default: '其它', descriptionTitle: '具体描述' },
+    '未中标': { title: '丢标原因', options: ['价格劣势', '技术不达标', '商务条款不符', '对手有内定', '其它'], default: '其它', descriptionTitle: '具体描述' },
+    '已流标': { title: '流标原因', options: ['甲方需求变更', '预算调整', '有效投标人不足', '项目终止', '其它'], default: '项目终止', descriptionTitle: '具体描述' }
+  }
+})
+
+const FALLBACK_REVIEW_FORM = Object.freeze({
+  title: '复盘分类', options: ['其它'], default: '其它', descriptionTitle: '具体描述'
+})
+
+/** 取当前节点 + 内部动态对应的复盘表单配置，永不返回 undefined。 */
+export function reviewForm(stageKey, internal) {
+  const byInternal = REVIEW_FORM_MAP[stageKey] || {}
+  return byInternal[internal] || FALLBACK_REVIEW_FORM
 }
 
-export const REVIEW_REASON_DEFAULTS = [
-  '价格劣势', '技术不达标', '资质不符', '商务条款不符', '内部主动放弃', '无合适产品', '其他',
-  '价格优势', '技术领先', '资质完备', '商务条款灵活', '响应及时', '产品匹配度高',
-  '项目终止'
-]
-
-export const CATEGORY_LABELS = {
-  negative: '失败原因分类',
-  positive: '成功经验分类',
-  float: '流标原因分类'
+export function categoryOptions(stageKey, internal) {
+  return reviewForm(stageKey, internal).options
 }
-
-export function reviewKind(internal) {
-  if (internal === TRACK_INTERNAL.FLOATED) return 'float'
-  if ([TRACK_INTERNAL.REGISTERED, TRACK_INTERNAL.BID, TRACK_INTERNAL.WON].indexOf(internal) >= 0) return 'positive'
-  return 'negative'
+export function categoryTitle(stageKey, internal) {
+  return reviewForm(stageKey, internal).title
 }
-
-export function categoriesFor(internal, allCategories) {
-  const kind = reviewKind(internal)
-  const pool = Array.isArray(allCategories) && allCategories.length ? allCategories : REVIEW_REASON_DEFAULTS
-  return pool.filter(function (c) { return REVIEW_CATEGORY_GROUPS[kind].indexOf(c) >= 0 })
+export function categoryDefault(stageKey, internal) {
+  return reviewForm(stageKey, internal).default
 }
-
-export function categoryLabel(internal) { return CATEGORY_LABELS[reviewKind(internal)] }
+export function descriptionTitle(stageKey, internal) {
+  return reviewForm(stageKey, internal).descriptionTitle
+}
 
 /** 跟进状态由内部动态单方面推导，禁止人工手选，避免与客观状态打架。 */
 export function stageForInternal(internal) {
