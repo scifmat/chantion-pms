@@ -11,12 +11,13 @@
   >
     <template #header>
       <div class="login-head">
-        <img :src="displayLogo" alt="系统 Logo" class="login-logo" @error="logoFailed = true">
+        <div class="login-logo-wrap">
+          <img :src="displayLogo" alt="系统 Logo" class="login-logo" @error="logoFailed = true">
+        </div>
         <div class="login-head-text">
           <b>登录 {{ systemName }}</b>
           <span>招投标项目管理系统</span>
         </div>
-        <button type="button" class="login-close" aria-label="关闭" @click="showLogin = false">×</button>
       </div>
     </template>
 
@@ -120,12 +121,11 @@ async function submit() {
 
 <style scoped>
 .login-head { display: flex; align-items: center; gap: 10px; }
-.login-logo { width: 30px; height: 30px; object-fit: contain; flex: none; }
-.login-head-text { display: flex; flex-direction: column; line-height: 1.25; min-width: 0; }
+.login-logo-wrap { width: 34px; height: 34px; border-radius: 7px; background: #243247; display: flex; align-items: center; justify-content: center; flex: none; }
+.login-logo { width: 22px; height: 22px; object-fit: contain; }
+.login-head-text { display: flex; flex-direction: column; line-height: 1.25; min-width: 0; margin-right: 28px; }
 .login-head-text b { font-size: 15px; color: #1f2937; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .login-head-text span { font-size: 11px; color: #8a94a6; margin-top: 2px; }
-.login-close { margin-left: auto; border: 0; background: transparent; color: #94a3b8; font-size: 20px; line-height: 1; padding: 0 4px; cursor: pointer; }
-.login-close:hover { color: #5b6577; }
 .login-form { padding: 6px 2px 2px; }
 .login-form .fld label { font-size: 12px; font-weight: 600; }
 .input-wrap { position: relative; }
@@ -135,7 +135,6 @@ async function submit() {
 .input-tool:hover { color: #2f6fed; background: #eef4ff; }
 .login-form :deep(.auth-hint) { background: #f7f9fc; border: 1px solid #eef1f6; border-radius: 6px; padding: 8px 10px; margin-top: 2px; }
 .login-dialog :deep(.el-dialog__header) { padding: 16px 20px 12px; border-bottom: 1px solid #eef1f6; margin-right: 0; }
-.login-dialog :deep(.el-dialog__headerbtn) { display: none; }
 .login-dialog :deep(.el-dialog__body) { padding: 18px 20px 4px; }
 .login-dialog :deep(.el-dialog__footer) { padding: 12px 20px 18px; border-top: 1px solid #eef1f6; }
 </style>
