@@ -151,13 +151,15 @@ async function submit() {
   saving.value = true
   try {
     const payload = { detail: clone(form) }
+    let newRowId = null
     if (props.mode === 'edit') {
       payload.version = version.value
       await updateProject(props.projectId, payload)
     } else {
-      await createProject(payload)
+      const created = await createProject(payload)
+      newRowId = created.data && created.data.row_id ? created.data.row_id : null
     }
-    emit('saved')
+    emit('saved', newRowId)
   } catch (e) {
     toastError(e.message || '保存失败，请重试')
   } finally {

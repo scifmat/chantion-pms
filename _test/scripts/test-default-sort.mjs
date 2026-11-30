@@ -141,6 +141,11 @@ async function main() {
     check('导出第一行为最近更新的项目',
       String(ws.getRow(2).getCell(1).value) === firstNo(afterSave, target.row_id),
       '导出=' + ws.getRow(2).getCell(1).value)
+    const listSrc = fs.readFileSync(path.join(ROOT, 'client/src/views/ProjectList.vue'), 'utf8')
+    const formSrc = fs.readFileSync(path.join(ROOT, 'client/src/components/ProjectForm.vue'), 'utf8')
+    check('新增保存后回传新项目 ID 并置顶',
+      formSrc.indexOf("emit('saved', newRowId)") >= 0 &&
+      listSrc.indexOf('rows.value.unshift(rows.value.splice(idx, 1)[0])') >= 0)
   } finally {
     child.kill()
   }

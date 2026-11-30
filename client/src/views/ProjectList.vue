@@ -282,10 +282,16 @@ async function openEdit(row) {
   }
 }
 
-// 保存成功后只重新加载列表，不动 filters —— 查询条件原样保留
-function onSaved() {
+// 保存成功后重新加载列表，不动 filters —— 查询条件原样保留。
+// 新增项目把服务端返回的新 row_id 置顶，和「编辑后立即看到该项目」的体验保持一致
+// （同一秒内编辑过的项目 version 更高，纯按 updated_at/version 排序时新项目可能排第二）。
+async function onSaved(newRowId) {
   dialogOpen.value = false
-  load()
+  await load()
+  if (newRowId) {
+    const idx = rows.value.findIndex(function (r) { return r.row_id === newRowId })
+    if (idx > 0) rows.value.unshift(rows.value.splice(idx, 1)[0])
+  }
   showToast('保存成功')
 }
 
