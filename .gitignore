@@ -14,7 +14,7 @@ server/backup/
 01-原型/
 02-数据/
 03-归档/
-
+软件著作权申请资料/
 # 测试数据、文件：默认忽略，仅放行 CI 需要的脚本与 fixture
 _test/*
 !_test/scripts/
