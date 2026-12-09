@@ -96,6 +96,7 @@ jobs:
           node _test/scripts/test-system-settings.mjs
           node _test/scripts/test-year-filter.mjs
           node _test/scripts/test-transfer-notifications.mjs
+          node _test/scripts/test-single-tracking-transfer.mjs
 
       - name: Upload diagnostics on failure
         if: failure()

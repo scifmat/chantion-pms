@@ -84,9 +84,9 @@
     <div class="panel table-wrap">
       <table>
         <colgroup>
-          <col style="width:20%"><col style="width:11%"><col style="width:10%">
+          <col style="width:17%"><col style="width:11%"><col style="width:10%">
           <col style="width:13%"><col style="width:10%"><col style="width:12%">
-          <col style="width:10%"><col style="width:14%">
+          <col style="width:10%"><col style="width:17%">
         </colgroup>
         <thead>
           <tr>
@@ -116,6 +116,7 @@
             <td v-cell-align class="cell-ellip">{{ fenToWan(r.budget_yuan, r.budget_fen) }}</td>
             <td v-cell-align>
               <button class="btn sm" :disabled="!r.can_edit" title="查看时间线 / 按节点复盘补录" @click="openTimeline(r)">跟进详情</button>
+              <button v-if="isAdmin" class="btn sm" style="margin-left:6px" title="转移跟进负责人" @click="openTransfer(r)">转移跟进</button>
             </td>
           </tr>
           <tr v-if="!rows.length && !loading"><td colspan="8" class="empty">暂无数据：请到「项目列表」打开跟进开关认领项目</td></tr>
@@ -125,19 +126,26 @@
     </div>
 
     <TrackingTimelineDialog v-if="timelineRow" :row="timelineRow" @close="timelineRow = null" />
+    <TransferTrackingDialog
+      v-if="isAdmin"
+      v-model:visible="transferOpen"
+      :row="transferRow"
+      :users="users"
+    />
   </div>
 </template>
 
 <script setup>
 import { ref, reactive, watch } from 'vue'
-import { getTrackings, getTrackingSummary } from '../api.js'
+import { getTrackings, getTrackingSummary, getUsers } from '../api.js'
 import { dataVersion } from '../store/dataVersion.js'
-import { roleLabel, auth } from '../store/auth.js'
+import { roleLabel, auth, isAdmin } from '../store/auth.js'
 import { opts } from '../utils/options.js'
 import { fenToWan } from '../utils/money.js'
 import { TRACK_STAGES, TRACK_INTERNAL, needsReview } from '../utils/tracking.js'
 import { toastError } from '../utils/toast.js'
 import TrackingTimelineDialog from '../components/tracking/TrackingTimelineDialog.vue'
+import TransferTrackingDialog from '../components/tracking/TransferTrackingDialog.vue'
 
 const emit = defineEmits(['go-detail'])
 const props = defineProps({ active: { type: Boolean, default: false } })
@@ -154,6 +162,9 @@ const loading = ref(false)
 const loadError = ref('')
 const loaded = ref(false)
 const timelineRow = ref(null)
+const users = ref([])
+const transferOpen = ref(false)
+const transferRow = ref(null)
 
 async function load() {
   loading.value = true
@@ -173,6 +184,18 @@ function reset() { Object.assign(filters, emptyFilters()); load() }
 
 function openTimeline(r) { timelineRow.value = Object.assign({}, r) }
 
+// 管理员首次点击「转移」时懒加载用户列表（getUsers 仅管理员可调用），后续复用缓存
+async function openTransfer(r) {
+  transferRow.value = Object.assign({}, r)
+  transferOpen.value = true
+  if (users.value.length) return
+  try {
+    users.value = await getUsers()
+  } catch (e) {
+    toastError(e.message || '读取用户列表失败')
+  }
+}
+
 // 组件常驻：首次进入加载；任何跟进写操作（含首页认领）后面板自动刷新
 watch(function () { return props.active }, function (on) {
   if (on && !loaded.value) { loaded.value = true; load() }
@@ -189,6 +212,9 @@ watch([
   summary.value = { pending: 0, following: 0, ended_month: 0, won_month: 0, lost_month: 0 }
   Object.assign(filters, emptyFilters())
   timelineRow.value = null
+  transferOpen.value = false
+  transferRow.value = null
+  users.value = []
   if (props.active) load()
 })
 </script>

@@ -63,8 +63,7 @@ import { ref, computed, watch } from 'vue'
 import { ElDialog } from 'element-plus'
 import { getUserTrackings, transferTrackings } from '../../api.js'
 import { toastSuccess, toastError } from '../../utils/toast.js'
-import { bumpDataVersion } from '../../store/dataVersion.js'
-import { fetchNotifications } from '../../store/notifications.js'
+import { transferCandidates, finishTransfer } from '../../utils/transfer.js'
 
 const props = defineProps({
   visible: { type: Boolean, default: false },
@@ -82,9 +81,7 @@ const loadError = ref('')
 const submitError = ref('')
 
 const candidates = computed(function () {
-  return (props.users || []).filter(function (u) {
-    return !props.fromUser || Number(u.id) !== Number(props.fromUser.id)
-  })
+  return transferCandidates(props.users, props.fromUser && props.fromUser.id)
 })
 
 watch(function () { return props.visible }, function (on) {
@@ -128,8 +125,7 @@ async function submit() {
     })
     toastSuccess('已转移 ' + (r && r.transferred ? r.transferred : selected.value.length) + ' 个跟进项目')
     // 不走 60 秒轮询：跟进列表静默刷新 + 当前账号通知红点/列表立即更新
-    bumpDataVersion()
-    await fetchNotifications()
+    await finishTransfer()
     emit('update:visible', false)
     emit('done')
   } catch (e) {

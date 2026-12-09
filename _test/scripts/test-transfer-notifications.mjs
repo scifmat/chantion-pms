@@ -182,7 +182,7 @@ async function main() {
 
     const db2 = new Database(TEST_DB, { readonly: true })
     const rows = db2.prepare('SELECT id, owner_user_id, owner_username, version, follow_log FROM bid_trackings WHERE id IN (?, ?) ORDER BY id').all(t1, t2)
-    const logs = db2.prepare("SELECT id, source_key FROM operation_logs WHERE op_type='跟进转移'").all()
+    const logs = db2.prepare("SELECT id, source_key FROM operation_logs WHERE op_type='跟进转移' ORDER BY id").all()
     db2.close()
     check('owner 已更新为新负责人', rows.length === 2 && rows.every(function (r) {
       return r.owner_user_id === toId && r.owner_username === 'tf_to'
@@ -192,7 +192,7 @@ async function main() {
       const arr = JSON.parse(r.follow_log || '[]')
       return arr.some(function (x) { return /转移给「tf_to」/.test(x.text || '') })
     }), JSON.stringify(rows.map(function (r) { return r.follow_log })))
-    check('两条跟进转移操作日志已写', logs.length === 2 && logs.every(function (l) { return !!l.source_key }), JSON.stringify(logs))
+    check('两条跟进转移操作日志已写', logs.length === logBefore + 2 && logs.slice(-2).every(function (l) { return !!l.source_key }), JSON.stringify(logs))
 
     const fromNotif = await api('GET', '/api/notifications', undefined, tokenFrom)
     const toNotif = await api('GET', '/api/notifications', undefined, tokenTo)

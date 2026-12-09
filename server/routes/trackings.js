@@ -101,6 +101,35 @@ router.post('/transfer', requireAdmin, (req, res) => {
   }
 });
 
+// POST /api/trackings/:id/transfer —— 管理员对单条跟进直接转移（跟进列表的操作列入口）。
+// 与批量接口的区别：原负责人由服务端按 id 从库里推导，绝不采信客户端传来的 fromUserId；
+// 且显式传 trackingIds: [t.id]，绝不触发 transferOwnership 的「未传数组则全量转移」兜底。
+// 事务内的字段更新 / 日志 / 双发站内信全部复用 T.transferOwnership，不在这里重复实现。
+router.post('/:id/transfer', requireAdmin, (req, res) => {
+  const id = Number(req.params.id);
+  if (!Number.isInteger(id) || id <= 0) return fail(res, 400, '跟进记录 id 无效');
+  const t = activeById(id);
+  if (!t) return fail(res, 404, '跟进记录不存在或已关闭');
+  if (!projectByTracking(t)) return fail(res, 404, '项目不存在');
+
+  const from = userById(t.owner_user_id);
+  const toId = Number((req.body || {}).toUserId);
+  if (!Number.isInteger(toId) || toId <= 0) return fail(res, 400, '请选择目标负责人');
+  const to = userById(toId);
+  if (!from || !to) return fail(res, 404, '用户不存在');
+  try {
+    const r = T.transferOwnership(db, {
+      fromUser: from, toUser: to, actor: actor(req),
+      trackingIds: [t.id], now: T.nowText()
+    });
+    if (r.status !== 200) return fail(res, r.status, r.message);
+    res.json({ ok: true, data: { transferred: r.changed, notification_ids: r.notification_ids } });
+  } catch (e) {
+    if (e && e.business) return fail(res, e.status || 400, e.message);
+    throw e;
+  }
+});
+
 // PUT /api/trackings/:id/internal —— 维护内部动态 / 跟进记录
 router.put('/:id/internal', (req, res) => {
   const t = activeById(req.params.id);

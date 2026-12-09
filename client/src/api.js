@@ -321,6 +321,12 @@ export function getUserTrackings(id) {
 export function transferTrackings(payload) {
   return request('/trackings/transfer', { method: 'POST', body: JSON.stringify(payload) })
 }
+// 单条转移：跟进列表操作列直接转移，原负责人由后端按 id 推导，前端只传目标负责人
+export function transferTracking(id, toUserId) {
+  return request('/trackings/' + encodeURIComponent(id) + '/transfer', {
+    method: 'POST', body: JSON.stringify({ toUserId: toUserId })
+  })
+}
 
 // 第 19 步：站内消息通知 ---------------------------------------------------
 // 轮询默认 silent401=true：挂机时 Token 过期只静默失败，绝不反复弹出登录框。
