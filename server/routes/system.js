@@ -21,7 +21,8 @@ router.put('/settings', requireAdmin, (req, res) => {
     project_name: '更新系统设置',
     op_type: '系统设置',
     operator: req.user && req.user.username,
-    summary: '系统名称：' + r.data.systemName + '；所属企业：' + (r.data.selfCompetitorName || '未设置')
+    summary: '系统名称：' + r.data.systemName + '；所属企业：' + (r.data.selfCompetitorName || '未设置') +
+      '；看板地图默认视图：' + (r.data.mapDefaultProvince || '全国')
   });
   invalidateGlobalCache();   // 本企业名称/系统名变更会影响本企业战力卡
   res.json({ ok: true, data: r.data });

@@ -11,7 +11,8 @@ export const settings = reactive({
   selfCompetitorName: '',
   hasCustomLogo: false,
   logoMime: '',
-  logoVersion: '0'
+  logoVersion: '0',
+  mapDefaultProvince: ''
 })
 
 export const systemName = computed(function () { return settings.systemName || DEFAULT_NAME })
@@ -30,5 +31,6 @@ export function setSettings(data) {
   settings.hasCustomLogo = !!data.hasCustomLogo
   settings.logoMime = String(data.logoMime == null ? '' : data.logoMime)
   settings.logoVersion = String(data.logoVersion == null ? '0' : data.logoVersion)
+  settings.mapDefaultProvince = String(data.mapDefaultProvince == null ? '' : data.mapDefaultProvince).trim()
   if (typeof document !== 'undefined') document.title = systemName.value
 }

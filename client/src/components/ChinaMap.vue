@@ -20,7 +20,9 @@ const props = defineProps({
   geoData: { type: Array, default: function () { return [] } },
   cityData: { type: Object, default: function () { return null } },
   drillable: { type: Boolean, default: true },
-  valueUnit: { type: String, default: '个' }
+  valueUnit: { type: String, default: '个' },
+  // 系统设置里的「看板地图默认视图」：''=全国，省名=直接进入该省市级视图
+  defaultProvince: { type: String, default: '' }
 })
 // 下钻/返回时通知父组件，右侧榜单可同步切换数据口径
 const emit = defineEmits(['drill', 'back'])
@@ -35,6 +37,7 @@ let chart = null
 let observer = null
 let disposed = false
 let provinceIndex = null   // 省名 -> { adcode, file, noDrill }
+let chinaRegistered = false
 
 async function ensureEcharts() {
   if (!echarts) echarts = (await import('../utils/echarts.js')).default
@@ -101,21 +104,37 @@ async function renderMap(mapName, pairs, title) {
 }
 function chartElReady() { return !!(mapEl.value && mapEl.value.offsetParent !== null) }
 
-/** 加载全国图并注册 */
-async function loadChina() {
+/** 只注册全国图，不渲染：默认省份初始化时先走这一步，避免先闪一下全国地图 */
+async function registerChina() {
+  if (chinaRegistered) return true
   loadError.value = ''
   try {
     const res = await fetch('/map/china.json')
     if (!res.ok) throw new Error('全国地图数据加载失败')
     const geo = await res.json()
     const ec = await ensureEcharts()
-    if (disposed) return
+    if (disposed) return false
     ec.registerMap('china', geo)
-    await nextTick()
-    await renderMap('china', dataToPairs(props.geoData), '中标项目数')
+    chinaRegistered = true
+    return true
   } catch (e) {
     loadError.value = '地图数据加载失败：' + (e.message || e)
+    return false
   }
+}
+
+/** 渲染全国视图（不发 back 事件，供初始化/回退使用） */
+async function renderNational() {
+  await nextTick()
+  await renderMap('china', dataToPairs(props.geoData), '中标项目数')
+}
+
+/** 市级数据：兼容 { 省: { 市: 数值 } } 与 { 省: [{name,value}] } 两种形状 */
+function cityPairsOf(name) {
+  const raw = (props.cityData && props.cityData[name]) || null
+  return Array.isArray(raw)
+    ? raw.map(function (x) { return { name: x.name, value: Number(x.value) || 0 }; })
+    : Object.keys(raw).map(function (k) { return { name: k, value: Number(raw[k]) || 0 }; })
 }
 
 /** 加载省份索引（用于点击下钻时查 adcode） */
@@ -128,49 +147,80 @@ async function ensureIndex() {
   return provinceIndex
 }
 
-/** 地图点击：下钻到省级 */
-async function onMapClick(params) {
-  if (!props.drillable) return
-  const name = params && params.name
-  if (!name) return
+/**
+ * 省级下钻的唯一实现：点击下钻与默认省份初始化都走这里。
+ * 注册省图 → 切状态 → 取市级数据 → 渲染 → emit('drill')，右侧榜单据此同步切口径。
+ */
+async function drillIntoProvince(name) {
   const idx = await ensureIndex()
   const meta = idx[name]
-  if (!meta || !meta.file || meta.noDrill) return   // 无省级数据或不可下钻 → 保持全国图，不着色
+  if (!meta || !meta.file || meta.noDrill) return false
   loadError.value = ''
   try {
     const res = await fetch('/map/' + meta.file)
     if (!res.ok) throw new Error('省级地图加载失败')
     const geo = await res.json()
     const ec = await ensureEcharts()
-    if (disposed) return
+    if (disposed) return false
     ec.registerMap('drill-down', geo)
     currentProvince.value = name
     drilled.value = true
-    // cityData 支持两种形状：{ 省名: { 城市: 数值 } }（档案看板）与 { 省名: [{name,value}] }（全局看板）
-    const raw = (props.cityData && props.cityData[name]) || null
-    const cityPairs = Array.isArray(raw)
-      ? raw.map(function (x) { return { name: x.name, value: Number(x.value) || 0 }; })
-      : Object.keys(raw || {}).map(function (k) { return { name: k, value: Number(raw[k]) || 0 }; })
     await nextTick()
-    await renderMap('drill-down', cityPairs, name + '市级中标数')
+    await renderMap('drill-down', cityPairsOf(name), name + '市级中标数')
     emit('drill', name)
+    return true
   } catch (e) {
-    // 兜底：省级文件加载失败 → 退回全国图，保持正常显示
+    console.warn('[ChinaMap] 省级地图加载失败，已回退全国：' + name, e)
     loadError.value = name + ' 地图加载失败，已保留全国视图（' + (e && e.message ? e.message : e) + '）'
     await backToChina()
+    return false
   }
 }
 
+/** 地图点击：下钻到省级 */
+async function onMapClick(params) {
+  if (!props.drillable) return
+  const name = params && params.name
+  if (!name) return
+  await drillIntoProvince(name)
+}
+
+/** 初始化视图：先注册全国但不渲染，再决定是否直接渲染默认省份，杜绝闪一下全国 */
+async function initDefaultView() {
+  if (!(await registerChina())) return
+  if (disposed) return
+  const name = String(props.defaultProvince || '').trim()
+  const wasDrilled = drilled.value
+  if (!name) {
+    if (wasDrilled) emit('back')
+    await renderNational()
+    return
+  }
+  const idx = await ensureIndex()
+  const meta = idx[name]
+  if (!meta || !meta.file || meta.noDrill) {
+    console.warn('[ChinaMap] 配置的默认省份无效或不可下钻，已回退全国地图：' + name)
+    drilled.value = false
+    currentProvince.value = ''
+    loadError.value = ''
+    if (wasDrilled) emit('back')
+    await renderNational()
+    return
+  }
+  await drillIntoProvince(name)
+}
+
 async function backToChina() {
+  if (!(await registerChina())) return
   drilled.value = false
   currentProvince.value = ''
-  await renderMap('china', dataToPairs(props.geoData), '中标项目数')
+  await renderNational()
   emit('back')
 }
 
 onMounted(async function () {
   await nextTick()
-  await loadChina()
+  await initDefaultView()
   if (chart) chart.on('click', onMapClick)
   if (typeof ResizeObserver !== 'undefined' && mapEl.value) {
     observer = new ResizeObserver(function () { if (chart) chart.resize() })
@@ -184,9 +234,19 @@ function resize() { if (chart) chart.resize() }
 
 // 年份切换导致数据变化时，保持当前视图级别重新渲染
 watch(function () { return [props.geoData, props.cityData] }, function () {
-  if (!chart || drilled.value) return
-  chart.setOption(buildOption('china', dataToPairs(props.geoData), '中标项目数'), true)
+  if (!chart) return
+  // 下钻态也要跟着新数据重绘：切换年份时当前省的市级热力与右侧榜单同步更新
+  if (drilled.value) {
+    chart.setOption(buildOption('drill-down', cityPairsOf(currentProvince.value), currentProvince.value + '市级中标数'), true)
+  } else {
+    chart.setOption(buildOption('china', dataToPairs(props.geoData), '中标项目数'), true)
+  }
 }, { deep: true })
+
+// 管理员在设置页改了默认视图且未刷新时，已挂载的看板也能立即跟随
+watch(function () { return props.defaultProvince }, function () {
+  if (chart) initDefaultView()
+})
 
 onBeforeUnmount(function () {
   disposed = true

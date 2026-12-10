@@ -115,7 +115,8 @@
         <div class="panel map-panel">
           <div class="chart-title">{{ mapTitle }} <span class="hint-text">单位：万元 · 颜色越深预算越高</span></div>
           <ChinaMap :key="mapVersion" :geo-data="data.geo" :city-data="data.cityGeo || {}" :drillable="true"
-                    value-unit="万元" @drill="onMapDrill" @back="onMapBack" />
+                    :default-province="settings.mapDefaultProvince" value-unit="万元"
+                    @drill="onMapDrill" @back="onMapBack" />
         </div>
         <div class="panel chart-card geo-rank-card">
           <div class="chart-title">{{ geoRankTitle }} <span class="hint-text">单位：万元</span></div>
@@ -129,6 +130,7 @@
 <script setup>
 import { ref, computed, watch } from 'vue'
 import { getGlobalStats } from '../api.js'
+import { settings } from '../store/system.js'
 import { splitLabelHint } from '../utils/labels.js'
 import TrendChart from '../components/TrendChart.vue'
 import ChartPie from '../components/ChartPie.vue'

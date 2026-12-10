@@ -26,6 +26,15 @@
       <div v-else class="self-current muted">当前尚未设置本企业</div>
 
       <div class="fld setting-field">
+        <label>看板地图默认视图</label>
+        <ElSelect v-model="form.mapProvince" placeholder="全国" style="max-width:420px">
+          <ElOption label="全国" value="" />
+          <ElOption v-for="p in provinces" :key="p" :label="p" :value="p" />
+        </ElSelect>
+        <span class="auth-hint">全局看板与竞争对手看板打开时直接展示该省市级热力；可随时点「返回全国」切回。修改后刷新看板生效。</span>
+      </div>
+
+      <div class="fld setting-field">
         <label>系统 Logo</label>
         <div class="logo-row">
           <img :src="logoPreview" class="logo-preview" alt="Logo 预览" @error="previewFailed = true">
@@ -63,7 +72,8 @@ import { toastSuccess, toastError } from '../../utils/toast.js'
 const props = defineProps({ active: { type: Boolean, default: false } })
 const competitors = ref([])
 // 未设置时用 null，避免选项尚未加载时 ElSelect 把数字 0 当成选中值直接显示出来
-const form = reactive({ systemName: '', selfId: null })
+const form = reactive({ systemName: '', selfId: null, mapProvince: '' })
+const provinces = ref([])
 const loading = ref(false)
 const saving = ref(false)
 const error = ref('')
@@ -129,10 +139,17 @@ async function load() {
   loading.value = true
   error.value = ''
   try {
-    const [s, list] = await Promise.all([getSystemSettings(), getArchives('competitor')])
+    const [s, list, idx] = await Promise.all([
+      getSystemSettings(), getArchives('competitor'),
+      fetch('/map/index.json').then(function (r) { return r.ok ? r.json() : {} }).catch(function () { return {} })
+    ])
     setSettings(s)                       // 同步全局状态与 document.title
     form.systemName = settings.systemName
     form.selfId = Number(s.selfCompetitorId) || null
+    provinces.value = Object.keys(idx || {}).filter(function (k) { return !idx[k].noDrill })
+      .sort(function (a, b) { return a.localeCompare(b, 'zh-CN') })
+    // 库里被手工改成非法省名时，设置页显示「全国」，地图组件仍会按原值回退并给 Warning
+    form.mapProvince = provinces.value.indexOf(settings.mapDefaultProvince) >= 0 ? settings.mapDefaultProvince : ''
     competitors.value = Array.isArray(list) ? list : []
     loaded.value = true
   } catch (e) {
@@ -150,7 +167,11 @@ async function save() {
   if (Array.from(name).length > 40) { error.value = '系统名称不能超过 40 个字符'; return }
   saving.value = true
   try {
-    const data = await saveSystemSettings({ systemName: name, selfCompetitorId: Number(form.selfId) || 0 })
+    const data = await saveSystemSettings({
+      systemName: name,
+      selfCompetitorId: Number(form.selfId) || 0,
+      mapDefaultProvince: form.mapProvince || ''
+    })
     setSettings(data)                    // 所见即所得：左上角 Logo + document.title 立即更新
     toastSuccess('系统设置已保存')
     await load()

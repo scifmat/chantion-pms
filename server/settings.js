@@ -15,6 +15,19 @@ const KEY_SELF_ID = 'self_competitor_id';
 const KEY_LOGO_ENABLED = 'logo_enabled';
 const KEY_LOGO_MIME = 'logo_mime';
 const KEY_LOGO_VERSION = 'logo_version';
+const KEY_MAP_DEFAULT_PROVINCE = 'map_default_province';
+// 与 client/public/map/index.json 的省级条目保持一致；台湾省标记 noDrill，不作为默认视图。
+// 后端只做白名单校验，不做地图数据加载；前端组件负责按省名下钻。
+const MAP_DEFAULT_PROVINCES = [
+  '北京市', '天津市', '河北省', '山西省', '内蒙古自治区',
+  '辽宁省', '吉林省', '黑龙江省', '上海市', '江苏省',
+  '浙江省', '安徽省', '福建省', '江西省', '山东省',
+  '河南省', '湖北省', '湖南省', '广东省', '广西壮族自治区',
+  '海南省', '重庆市', '四川省', '贵州省', '云南省',
+  '西藏自治区', '陕西省', '甘肃省', '青海省', '宁夏回族自治区',
+  '新疆维吾尔自治区', '中国香港', '中国澳门'
+];
+const MAP_DEFAULT_SET = new Set(MAP_DEFAULT_PROVINCES);
 const DEFAULT_SYSTEM_NAME = 'ChanTion-PMS';
 const LOGO_FILE = path.join(__dirname, 'data', 'system-logo');
 const LOGO_MAX_BYTES = 512 * 1024;
@@ -52,7 +65,9 @@ function getSettings(db) {
     selfCompetitorName: selfCompetitorName,
     hasCustomLogo: logoEnabled && !!logoMime && fs.existsSync(LOGO_FILE),
     logoMime: logoMime,
-    logoVersion: rawValue(db, KEY_LOGO_VERSION) || '0'
+    logoVersion: rawValue(db, KEY_LOGO_VERSION) || '0',
+    // 不在这里做白名单清洗：库里被手工改坏的值要能传到地图组件，由它回退全国并给出 Warning
+    mapDefaultProvince: rawValue(db, KEY_MAP_DEFAULT_PROVINCE) || ''
   };
 }
 
@@ -65,7 +80,8 @@ function seedSystemSettings(db) {
   const c = ins.run(KEY_LOGO_ENABLED, '0', t);
   const d = ins.run(KEY_LOGO_MIME, '', t);
   const e = ins.run(KEY_LOGO_VERSION, '0', t);
-  return a.changes + b.changes + c.changes + d.changes + e.changes;
+  const f = ins.run(KEY_MAP_DEFAULT_PROVINCE, '', t);
+  return a.changes + b.changes + c.changes + d.changes + e.changes + f.changes;
 }
 
 /** 管理员保存：同一事务内清基准标记 + 设置新本企业 + 写设置项 */
@@ -85,6 +101,17 @@ function updateSettings(db, body) {
     if (selfId > 0 && !db.prepare('SELECT id FROM competitors WHERE id = ?').get(selfId)) return { error: '所属企业不存在' };
   }
 
+  // 地图默认视图：字段未传时保留库里原值，避免旧调用只传系统名/所属企业就把配置清空；
+  // 显式传空串表示改回全国，传非法省名直接拒绝。
+  let mapProvince = rawValue(db, KEY_MAP_DEFAULT_PROVINCE);
+  if (body && Object.prototype.hasOwnProperty.call(body, 'mapDefaultProvince')) {
+    const rawMap = body.mapDefaultProvince === null || body.mapDefaultProvince === undefined
+      ? '' : String(body.mapDefaultProvince).trim();
+    if (!rawMap) mapProvince = '';
+    else if (MAP_DEFAULT_SET.has(rawMap)) mapProvince = rawMap;
+    else return { error: '看板地图默认视图无效' };
+  }
+
   const save = db.transaction(function () {
     db.prepare('UPDATE competitors SET is_self = 0 WHERE is_self = 1').run();
     if (selfId > 0) db.prepare('UPDATE competitors SET is_self = 1 WHERE id = ?').run(selfId);
@@ -94,6 +121,7 @@ function updateSettings(db, body) {
     );
     upsert.run(KEY_SYSTEM_NAME, name, nowText());
     upsert.run(KEY_SELF_ID, String(selfId), nowText());
+    upsert.run(KEY_MAP_DEFAULT_PROVINCE, mapProvince, nowText());
     return getSettings(db);
   });
   return { data: save() };
@@ -157,5 +185,6 @@ function readLogo(db) {
 module.exports = {
   getSettings, seedSystemSettings, updateSettings,
   setLogo, resetLogo, readLogo,
-  DEFAULT_SYSTEM_NAME, KEY_SYSTEM_NAME, KEY_SELF_ID
+  DEFAULT_SYSTEM_NAME, KEY_SYSTEM_NAME, KEY_SELF_ID,
+  KEY_MAP_DEFAULT_PROVINCE, MAP_DEFAULT_PROVINCES
 };

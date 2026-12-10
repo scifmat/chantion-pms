@@ -108,6 +108,27 @@ async function main() {
     const after = await api('GET', '/api/system/settings')
     check('失败请求不改动已有设置', after.data.data.systemName === '测试系统A' && after.data.data.selfCompetitorId === id2, JSON.stringify(after.data.data))
 
+    console.log('\n[C2] 看板地图默认视图配置')
+    const map0 = await api('GET', '/api/system/settings')
+    check('地图默认视图默认值为全国', map0.data.data.mapDefaultProvince === '', JSON.stringify(map0.data.data))
+    const mapBad = await api('PUT', '/api/system/settings', {
+      systemName: '测试系统A', selfCompetitorId: id2, mapDefaultProvince: '不存在的省'
+    })
+    check('非法省名返回 400', mapBad.status === 400, JSON.stringify(mapBad.data))
+    const mapSet = await api('PUT', '/api/system/settings', {
+      systemName: '测试系统A', selfCompetitorId: id2, mapDefaultProvince: '湖北省'
+    })
+    check('保存湖北省成功且回显', mapSet.status === 200 && mapSet.data.data.mapDefaultProvince === '湖北省', JSON.stringify(mapSet.data))
+    const mapKeep = await api('PUT', '/api/system/settings', { systemName: '测试系统A', selfCompetitorId: id2 })
+    check('只传系统名称/所属企业时保留地图配置', mapKeep.status === 200 && mapKeep.data.data.mapDefaultProvince === '湖北省', JSON.stringify(mapKeep.data.data))
+    const mapReset = await api('PUT', '/api/system/settings', {
+      systemName: '测试系统A', selfCompetitorId: id2, mapDefaultProvince: ''
+    })
+    check('传空串改回全国', mapReset.status === 200 && mapReset.data.data.mapDefaultProvince === '', JSON.stringify(mapReset.data.data))
+    const dbMap = new Database(TEST_DB, { readonly: true })
+    check('地图视图以独立 key 落库', dbMap.prepare("SELECT value FROM system_settings WHERE key='map_default_province'").get().value === '')
+    dbMap.close()
+
     console.log('\n[D] 档案列表 / 看板统计不受影响')
     const list = await api('GET', '/api/archives?type=competitor')
     const row2 = list.data.data.find(x => x.id === id2)
@@ -162,6 +183,36 @@ async function main() {
     check('用户管理有留痕', (byNo.system_user || 0) >= 2, JSON.stringify(byNo))
     check('Logo 操作有留痕', (byNo.system_logo || 0) >= 2, JSON.stringify(byNo))
     db6.close()
+
+    console.log('\n[G] 地图默认视图前端静态检查')
+    const read = function (rel) { return fs.readFileSync(path.join(ROOT, rel), 'utf8') }
+    const mapSrc = read('client/src/components/ChinaMap.vue')
+    const storeSrc = read('client/src/store/system.js')
+    const panelSrc = read('client/src/components/system/BasicSettingsPanel.vue')
+    const globalSrc = read('client/src/views/GlobalDashboard.vue')
+    const archiveSrc = read('client/src/views/ArchiveDashboard.vue')
+    const initBody = mapSrc.slice(mapSrc.indexOf('async function initDefaultView'))
+    const initHead = initBody.slice(0, initBody.indexOf('\n}'))
+    check('地图组件接收 defaultProvince prop', mapSrc.indexOf('defaultProvince: { type: String') >= 0)
+    check('初始化先注册全国再下钻（防闪烁）', initHead.indexOf('registerChina()') >= 0 &&
+      initHead.indexOf('registerChina()') < initHead.indexOf('drillIntoProvince(name)'))
+    check('下钻逻辑复用且回退有 Warning', mapSrc.indexOf('async function drillIntoProvince(name)') >= 0 &&
+      mapSrc.indexOf("console.warn('[ChinaMap] 配置的默认省份无效") >= 0)
+    check('下钻态数据 watch 不再提前 return', mapSrc.indexOf('if (!chart) return') >= 0 &&
+      mapSrc.indexOf('if (!chart || drilled.value) return') < 0 &&
+      mapSrc.indexOf("buildOption('drill-down', cityPairsOf(currentProvince.value)") >= 0)
+    check('地图组件不新增后端接口依赖', mapSrc.indexOf("fetch('/api/") < 0)
+    check('设置页有看板地图默认视图下拉', panelSrc.indexOf('看板地图默认视图') >= 0 &&
+      panelSrc.indexOf('mapDefaultProvince: form.mapProvince') >= 0 && storeSrc.indexOf('mapDefaultProvince') >= 0)
+    check('两个看板均透传默认省份', globalSrc.indexOf(':default-province="settings.mapDefaultProvince"') >= 0 &&
+      archiveSrc.indexOf(':default-province="settings.mapDefaultProvince"') >= 0)
+    check('返回全国按钮入口保留', mapSrc.indexOf('v-if="drillable && drilled"') >= 0 &&
+      mapSrc.indexOf('@click="backToChina"') >= 0)
+    const mapIndex = JSON.parse(read('client/public/map/index.json'))
+    const expectProvinces = Object.keys(mapIndex).filter(function (k) { return !mapIndex[k].noDrill }).sort()
+    const allow = require(path.join(SERVER, 'settings.js')).MAP_DEFAULT_PROVINCES.slice().sort()
+    check('后端省份白名单与地图索引一致', JSON.stringify(allow) === JSON.stringify(expectProvinces),
+      JSON.stringify(allow) + ' vs ' + JSON.stringify(expectProvinces))
   } finally {
     child.kill('SIGTERM')
     await sleep(500)

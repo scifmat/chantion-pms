@@ -125,6 +125,7 @@
           <div class="panel map-panel">
             <div class="chart-title">{{ regionMapTitle }} <span class="hint-text">点击省份下钻市级 · 滚轮缩放 · 左键拖动</span></div>
             <ChinaMap :key="regionMapVersion" :geo-data="regionGeoData" :city-data="regionCityData"
+                      :default-province="settings.mapDefaultProvince"
                       @drill="onRegionDrill" @back="onRegionBack" />
           </div>
           <div class="panel chart-card geo-rank-card">
