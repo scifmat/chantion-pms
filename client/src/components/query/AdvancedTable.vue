@@ -39,17 +39,29 @@
         <tr v-if="loading"><td colspan="14" class="empty">正在读取…</td></tr>
       </tbody>
     </table>
+    <LoadMore
+      :has-more="hasMore"
+      :loading="loadingMore"
+      :loaded="rows.length"
+      :total="total"
+      @load-more="$emit('load-more')"
+    />
   </div>
 </template>
 
 <script setup>
 import { fenToWan } from '../../utils/money.js'
 import MultiValueCell from '../MultiValueCell.vue'
+import LoadMore from '../LoadMore.vue'
 
 defineProps({
   rows: { type: Array, default: () => [] },
-  loading: { type: Boolean, default: false }
+  loading: { type: Boolean, default: false },
+  hasMore: { type: Boolean, default: false },
+  loadingMore: { type: Boolean, default: false },
+  total: { type: Number, default: 0 }
 })
+defineEmits(['load-more'])
 
 const cols = [
   '项目状态', '项目类型', '监管地区', '项目编号', '项目名称',

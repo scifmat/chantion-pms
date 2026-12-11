@@ -5,6 +5,7 @@ const {
   normFieldValue, serializeArchiveValues
 } = require('../archive');
 const { writeLog } = require('../operation');
+const { parsePaging, selectPage, respondPaged } = require('../pagination');
 const { replaceProjectWinners } = require('../winners');
 const { invalidateGlobalCache } = require('../globalStats');
 
@@ -184,7 +185,15 @@ router.get('/', (req, res) => {
     where.push('(attribute = ? OR attribute LIKE ?)');
     args.push(attr, '%"' + attr + '"%');
   }
-  const sql = 'SELECT ' + cols + ' FROM ' + c.table + ' WHERE ' + where.join(' AND ') + ' ORDER BY updated_at DESC, id DESC';
+  const order = 'ORDER BY updated_at DESC, id DESC';
+  const paging = parsePaging(req.query);
+  if (paging) {
+    const page = selectPage(db, {
+      from: c.table, select: cols, where, args, order, paging
+    });
+    return respondPaged(res, page.rows.map(function (r) { return toListRow(c, r); }), page.total, paging);
+  }
+  const sql = 'SELECT ' + cols + ' FROM ' + c.table + ' WHERE ' + where.join(' AND ') + ' ' + order;
   const rows = db.prepare(sql).all(...args);
   res.json({ ok: true, data: rows.map(function (r) { return toListRow(c, r); }) });
 });

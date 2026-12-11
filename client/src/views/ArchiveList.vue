@@ -3,7 +3,7 @@
     <div class="page-head">
       <div>
         <h2>{{ title || archiveLabel(type) }}</h2>
-        <div class="muted">共 {{ rows.length }} 条档案</div>
+        <div class="muted">共 {{ total }} 条档案 · 已显示 {{ rows.length }} 条</div>
       </div>
     </div>
 
@@ -81,6 +81,13 @@
           <tr v-if="loading"><td :colspan="cols.length" class="empty">正在读取…</td></tr>
         </tbody>
       </table>
+      <LoadMore
+        :has-more="hasMore"
+        :loading="loadingMore"
+        :loaded="rows.length"
+        :total="total"
+        @load-more="loadMore"
+      />
     </div>
 
     <!-- 编辑弹窗：三类档案共用同一套表单；名称改动由后端同事务同步到关联项目 -->
@@ -142,10 +149,12 @@
 import { ref, computed, watch } from 'vue'
 import { ElDialog, ElSelect, ElOption, ElTooltip } from 'element-plus'
 import { Search } from '@element-plus/icons-vue'
-import { getArchives, updateArchive, deleteArchive } from '../api.js'
+import { getArchivesPage, updateArchive, deleteArchive } from '../api.js'
+import { usePagination } from '../composables/usePagination.js'
 import { archiveLabel, UNIT_ATTRIBUTES, REF_COL_LABEL } from '../utils/archive.js'
 import MultiValueCell from '../components/MultiValueCell.vue'
 import SelfBadge from '../components/SelfBadge.vue'
+import LoadMore from '../components/LoadMore.vue'
 import { toastSuccess, toastError, toastWarning } from '../utils/toast.js'
 import { confirmAction } from '../utils/confirm.js'
 import { baiduSearchUrl } from '../utils/search.js'
@@ -189,9 +198,10 @@ const colWidths = computed(function () {
 
 const q = ref('')
 const attribute = ref('')
-const rows = ref([])
-const loading = ref(false)
-const loadError = ref('')
+const {
+  rows, loading, error: loadError, hasMore, loadingMore, total,
+  load: pagerLoad, loadMore
+} = usePagination(getArchivesPage)
 const loaded = ref(false)
 
 // 编辑弹窗状态
@@ -200,15 +210,12 @@ const saving = ref(false)
 const form = ref({ id: null, name: '', attribute: '', phone: '', email: '', address: '', refCount: 0 })
 
 async function load(silent) {
-  if (!silent) loading.value = true
-  loadError.value = ''
-  try {
-    rows.value = await getArchives(props.type, q.value, attribute.value)
-  } catch (e) {
-    if (!silent) loadError.value = e.message
-  } finally {
-    if (!silent) loading.value = false
-  }
+  const ok = await pagerLoad(
+    { type: props.type, q: q.value, attribute: attribute.value },
+    { silent: !!silent }
+  )
+  // silent 刷新失败时保持安静，不弹错误面板（沿用旧行为）
+  if (silent && !ok) loadError.value = ''
 }
 function reset() { q.value = ''; attribute.value = ''; load() }
 

@@ -3,7 +3,7 @@
     <div class="page-head">
       <div>
         <h2>操作记录</h2>
-        <div class="muted">共 {{ rows.length }} 条 · 按操作时间倒序</div>
+        <div class="muted">共 {{ total }} 条 · 已显示 {{ rows.length }} 条 · 按操作时间倒序</div>
       </div>
     </div>
 
@@ -68,15 +68,24 @@
           <tr v-if="loading"><td colspan="6" class="empty">正在读取…</td></tr>
         </tbody>
       </table>
+      <LoadMore
+        :has-more="hasMore"
+        :loading="loadingMore"
+        :loaded="rows.length"
+        :total="total"
+        @load-more="loadMore"
+      />
     </div>
   </div>
 </template>
 
 <script setup>
 import { ref, reactive, watch } from 'vue'
-import { getOperationLogs, getOperationLogTypes } from '../api.js'
+import { getOperationLogsPage, getOperationLogTypes } from '../api.js'
+import { usePagination } from '../composables/usePagination.js'
 import { isAdmin } from '../store/auth.js'
 import DateField from '../components/form/DateField.vue'
+import LoadMore from '../components/LoadMore.vue'
 
 const props = defineProps({ active: { type: Boolean, default: false } })
 // 操作类型下拉：从后端实际数据取（含系统设置等非项目操作），接口异常时用内置兜底
@@ -92,18 +101,13 @@ function isSystemLog(r) {
 
 const emptyFilters = () => ({ type: '', no: '', keyword: '', from: '', to: '' })
 const filters = reactive(emptyFilters())
-const rows = ref([])
-const loading = ref(false)
-const loadError = ref('')
+const {
+  rows, loading, error: loadError, hasMore, loadingMore, total,
+  load: pagerLoad, loadMore, resetState
+} = usePagination(getOperationLogsPage)
 const loaded = ref(false)
 
-async function load() {
-  loading.value = true
-  loadError.value = ''
-  try { rows.value = await getOperationLogs(filters) }
-  catch (e) { loadError.value = e.message }
-  finally { loading.value = false }
-}
+async function load() { await pagerLoad(filters) }
 function reset() { Object.assign(filters, emptyFilters()); load() }
 
 async function loadTypes() {
@@ -124,7 +128,7 @@ watch(function () { return props.active; }, function (on) {
 watch(isAdmin, function () {
   loaded.value = false
   Object.assign(filters, emptyFilters())
-  rows.value = []
+  resetState()
   if (props.active) { load(); loadTypes() }
 })
 </script>

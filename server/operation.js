@@ -66,8 +66,9 @@ const SYSTEM_OP_TYPE = '系统设置';
 const HIDDEN_OP_TYPES = new Set([SYSTEM_OP_TYPE, '账号安全', '数据导出']);
 
 /** 只读列表：操作类型 / 项目编号 / 时间区间，全部 ? 占位符，按时间倒序。
- *  opts.includeSystem=false 时排除系统设置类记录（普通用户视角）。 */
-function listLogs(db, q, opts) {
+ *  opts.includeSystem=false 时排除系统设置类记录（普通用户视角）。
+ *  paging 为 null 时返回数组（旧契约）；否则返回 { rows, total }，COUNT 与列表共用同一份 WHERE/args。 */
+function listLogs(db, q, opts, paging) {
   q = q || {};
   opts = opts || {};
   const where = ['1 = 1'];
@@ -82,11 +83,16 @@ function listLogs(db, q, opts) {
   if (text(q.keyword)) { where.push('(summary LIKE ? OR project_name LIKE ?)'); args.push('%' + text(q.keyword) + '%', '%' + text(q.keyword) + '%'); }
   if (/^\d{4}-\d{2}-\d{2}$/.test(text(q.from))) { where.push('created_at >= ?'); args.push(text(q.from)); }
   if (/^\d{4}-\d{2}-\d{2}$/.test(text(q.to))) { where.push('created_at <= ?'); args.push(text(q.to) + ' 23:59:59'); }
+  const whereSql = ' WHERE ' + where.join(' AND ');
   // 操作日志表只有 created_at（记录不可编辑），它等同于该表的「更新时间」，同秒用 id 兜底
-  return db.prepare(
-    'SELECT id, project_no, project_name, op_type, summary, operator, created_at FROM operation_logs WHERE ' +
-    where.join(' AND ') + ' ORDER BY created_at DESC, id DESC'
-  ).all(...args);
+  const select = 'SELECT id, project_no, project_name, op_type, summary, operator, created_at FROM operation_logs';
+  const order = ' ORDER BY created_at DESC, id DESC';
+  if (paging) {
+    const total = db.prepare('SELECT COUNT(*) AS c FROM operation_logs' + whereSql).get(...args).c;
+    const rows = db.prepare(select + whereSql + order + ' LIMIT ? OFFSET ?').all(...args, paging.limit, paging.offset);
+    return { rows, total };
+  }
+  return db.prepare(select + whereSql + order).all(...args);
 }
 
 /**

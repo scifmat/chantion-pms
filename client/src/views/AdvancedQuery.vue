@@ -5,7 +5,7 @@
         <button class="btn" @click="emit('back')">← 返回项目列表</button>
         <h2 style="margin:0">高级查询</h2>
       </div>
-      <div class="muted">共 {{ rows.length }} 条结果</div>
+        <div class="muted">共 {{ total }} 条结果 · 已显示 {{ rows.length }} 条</div>
     </div>
 
     <!--
@@ -119,7 +119,14 @@
       <button class="btn sm" style="margin-left:10px" @click="load">重试</button>
     </div>
 
-    <AdvancedTable :rows="rows" :loading="loading" />
+    <AdvancedTable
+      :rows="rows"
+      :loading="loading"
+      :has-more="hasMore"
+      :loading-more="loadingMore"
+      :total="total"
+      @load-more="loadMore"
+    />
 
     <ExportDialog
       v-model="exportOpen"
@@ -132,7 +139,8 @@
 
 <script setup>
 import { ref, reactive, watch, computed } from 'vue'
-import { advancedQuery } from '../api.js'
+import { advancedQueryPage } from '../api.js'
+import { usePagination } from '../composables/usePagination.js'
 import { wanToFen } from '../utils/money.js'
 import { opts } from '../utils/options.js'
 import QueryField from '../components/query/QueryField.vue'
@@ -176,9 +184,10 @@ const emptyFilters = () => ({
 })
 // 组件常驻（App.vue 用 v-show），filters / rows 切走再切回原样保留
 const filters = reactive(emptyFilters())
-const rows = ref([])
-const loading = ref(false)
-const loadError = ref('')
+const {
+  rows, loading, error: loadError, hasMore, loadingMore, total,
+  load: pagerLoad, loadMore
+} = usePagination(advancedQueryPage)
 const errors = reactive({})
 const loaded = ref(false)
 
@@ -217,16 +226,8 @@ function buildAdvancedParams() {
 async function load() {
   const params = buildAdvancedParams()
   if (params === null) return
-
-  loading.value = true
-  loadError.value = ''
-  try {
-    rows.value = await advancedQuery(params)
-  } catch (e) {
-    loadError.value = e.message
-  } finally {
-    loading.value = false
-  }
+  // 分页参数只在查询时附加；buildAdvancedParams 仍是导出与查询共用的纯条件快照
+  await pagerLoad(params)
 }
 
 function reset() {

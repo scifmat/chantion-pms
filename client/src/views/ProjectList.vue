@@ -3,7 +3,7 @@
     <div class="page-head">
       <div>
         <h2>项目列表</h2>
-        <div class="muted">共 {{ rows.length }} 条</div>
+        <div class="muted">共 {{ total }} 条 · 已显示 {{ rows.length }} 条</div>
       </div>
       <div style="display:flex;gap:8px" v-if="canWrite">
         <button class="btn" @click="exportOpen = true">导出 Excel</button>
@@ -107,6 +107,13 @@
           <tr v-if="loading"><td colspan="7" class="empty">正在读取…</td></tr>
         </tbody>
       </table>
+      <LoadMore
+        :has-more="hasMore"
+        :loading="loadingMore"
+        :loaded="rows.length"
+        :total="total"
+        @load-more="loadMore"
+      />
     </div>
 
     <!-- 通用导出弹窗：queryType=home，默认勾选首页 7 个核心字段（后端字典下发） -->
@@ -134,7 +141,8 @@
 <script setup>
 import { ref, reactive, onMounted, computed, watch } from 'vue'
 import { ElSwitch } from 'element-plus'
-import { getProjects, getProject, deleteProject, claimTracking, releaseTracking } from '../api.js'
+import { getProjectsPage, getProject, deleteProject, claimTracking, releaseTracking } from '../api.js'
+import { usePagination } from '../composables/usePagination.js'
 import { fenToWan } from '../utils/money.js'
 import { opts } from '../utils/options.js'
 import { toastSuccess, toastError } from '../utils/toast.js'
@@ -145,6 +153,7 @@ import ProjectForm from '../components/ProjectForm.vue'
 import DateField from '../components/form/DateField.vue'
 import RegionPicker from '../components/form/RegionPicker.vue'
 import ExportDialog from '../components/ExportDialog.vue'
+import LoadMore from '../components/LoadMore.vue'
 
 const props = defineProps({
   // 详情页编辑保存后由 App.vue +1：只重新拉数据，绝不动 filters
@@ -157,9 +166,10 @@ const exportOpen = ref(false)
 // 下拉选项统一取自业务配置（监管地区改由全国行政区划级联组件提供）
 const statuses = computed(function () { return opts('status') })
 
-const rows = ref([])
-const loading = ref(true)
-const loadError = ref('')
+const {
+  rows, loading, error: loadError, hasMore, loadingMore, total,
+  load: pagerLoad, loadMore
+} = usePagination(getProjectsPage)
 const switchPending = ref(null)   // 单-flight：同一时刻只允许一个认领/关闭请求
 const myId = computed(function () { return auth.user ? auth.user.id : 0 })
 
@@ -227,7 +237,7 @@ function showToast(msg, type = '') {
 }
 
 // 首页查询参数组装 —— 列表查询与导出共用同一份，保证「所见即所得」。
-// 返回 filters 的纯对象快照；空值由 getProjects(QUERY_KEYS) 与后端 buildHomeWhere 各自按同样规则忽略。
+// 返回 filters 的纯对象快照；空值由 getProjectsPage 与后端 buildHomeWhere 各自按同样规则忽略。
 function buildHomeParams() {
   return {
     status: filters.status,
@@ -238,17 +248,9 @@ function buildHomeParams() {
   }
 }
 
-async function load() {
-  loading.value = true
-  loadError.value = ''
-  try {
-    rows.value = await getProjects(buildHomeParams())
-  } catch (e) {
-    loadError.value = e.message
-  } finally {
-    loading.value = false
-  }
-}
+// 查询 / 恢复 / 增删改后的刷新统一走这里：pagerLoad 会重置到第 1 页并覆盖旧数据。
+// buildHomeParams 不含分页参数，导出弹窗复用同一份条件，保证全量导出。
+async function load() { await pagerLoad(buildHomeParams()) }
 onMounted(load)
 
 // 详情页编辑保存后由 App.vue 通知：只 load() 刷新数据，查询条件 filters 原样保留

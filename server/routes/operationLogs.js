@@ -1,6 +1,7 @@
 const express = require('express');
 const { db } = require('../db');
 const { listLogs, listOpTypes } = require('../operation');
+const { parsePaging, respondPaged } = require('../pagination');
 
 const router = express.Router();
 
@@ -14,7 +15,10 @@ router.get('/types', (req, res) => {
 
 // GET /api/operation-logs —— 只读列表（事件级），支持操作类型 / 编号 / 关键字 / 时间区间
 router.get('/', (req, res) => {
-  res.json({ ok: true, data: listLogs(db, req.query || {}, { includeSystem: isAdmin(req) }) });
+  const paging = parsePaging(req.query);
+  const result = listLogs(db, req.query || {}, { includeSystem: isAdmin(req) }, paging);
+  if (paging) return respondPaged(res, result.rows, result.total, paging);
+  res.json({ ok: true, data: result });
 });
 
 module.exports = router;

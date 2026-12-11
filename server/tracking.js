@@ -415,30 +415,64 @@ function decorate(db, r, now, userId) {
   };
 }
 
-const LIST_SQL =
-  'SELECT bt.*, p.project_no, p.project_name, p.status AS project_status, ' +
-  'p.budget_yuan, p.budget_fen, p.bid_end, p.detail ' +
-  'FROM bid_trackings bt JOIN projects p ON p.row_id = bt.project_id ' +
-  'WHERE bt.is_tracking = 1 AND p.deleted = 0 ORDER BY bt.updated_at DESC, bt.id DESC';
+const LIST_SELECT =
+  'bt.*, p.project_no, p.project_name, p.status AS project_status, ' +
+  'p.budget_yuan, p.budget_fen, p.bid_end, p.detail';
+const LIST_FROM = 'bid_trackings bt JOIN projects p ON p.row_id = bt.project_id';
+const LIST_ORDER = 'ORDER BY bt.updated_at DESC, bt.id DESC';
+const LIST_SQL = 'SELECT ' + LIST_SELECT + ' FROM ' + LIST_FROM +
+  ' WHERE bt.is_tracking = 1 AND p.deleted = 0 ' + LIST_ORDER;
 
-function listRows(db, q, userId, now) {
-  now = now || nowText();
-  const rows = db.prepare(LIST_SQL).all().map(function (r) { return decorate(db, r, now, userId); });
+/** 筛选条件下推到 SQL：字段与旧 JS 过滤逐项对应；keyword 用 instr 保持大小写敏感的子串语义。 */
+function trackingWhere(q, userId) {
   q = q || {};
+  const where = ['bt.is_tracking = 1', 'p.deleted = 0'];
+  const args = [];
   const stage = text(q.stage);
   const internal = text(q.internal);
   const status = text(q.status);
   const owner = text(q.owner);
   const keyword = text(q.keyword);
-  return rows.filter(function (r) {
-    if (stage && r.follow_stage !== stage) return false;
-    if (internal && r.internal_status !== internal) return false;
-    if (status && r.status !== status) return false;
-    if (owner === 'mine' && !r.can_edit) return false;
-    if (owner === 'other' && r.can_edit) return false;
-    if (keyword && (r.project_name + r.project_no + r.owner_username).indexOf(keyword) < 0) return false;
-    return true;
-  });
+  if (stage) { where.push('bt.follow_stage = ?'); args.push(stage); }
+  if (internal) { where.push('bt.internal_status = ?'); args.push(internal); }
+  if (status) { where.push('p.status = ?'); args.push(status); }
+  if (owner === 'mine') { where.push('bt.owner_user_id = ?'); args.push(Number(userId)); }
+  if (owner === 'other') { where.push('(bt.owner_user_id IS NULL OR bt.owner_user_id <> ?)'); args.push(Number(userId)); }
+  if (keyword) {
+    where.push('(instr(p.project_name, ?) > 0 OR instr(p.project_no, ?) > 0 OR instr(bt.owner_username, ?) > 0)');
+    args.push(keyword, keyword, keyword);
+  }
+  return { where, args };
+}
+
+/** paging 为 null 时保持旧全量数组；否则返回 { rows, total }，只对当前页做 decorate。 */
+function listRows(db, q, userId, now, paging) {
+  now = now || nowText();
+  if (!paging) {
+    const rows = db.prepare(LIST_SQL).all().map(function (r) { return decorate(db, r, now, userId); });
+    q = q || {};
+    const stage = text(q.stage);
+    const internal = text(q.internal);
+    const status = text(q.status);
+    const owner = text(q.owner);
+    const keyword = text(q.keyword);
+    return rows.filter(function (r) {
+      if (stage && r.follow_stage !== stage) return false;
+      if (internal && r.internal_status !== internal) return false;
+      if (status && r.status !== status) return false;
+      if (owner === 'mine' && !r.can_edit) return false;
+      if (owner === 'other' && r.can_edit) return false;
+      if (keyword && (r.project_name + r.project_no + r.owner_username).indexOf(keyword) < 0) return false;
+      return true;
+    });
+  }
+  const { where, args } = trackingWhere(q, userId);
+  const whereSql = ' WHERE ' + where.join(' AND ');
+  const total = db.prepare('SELECT COUNT(*) AS c FROM ' + LIST_FROM + whereSql).get(...args).c;
+  const rows = db.prepare(
+    'SELECT ' + LIST_SELECT + ' FROM ' + LIST_FROM + whereSql + ' ' + LIST_ORDER + ' LIMIT ? OFFSET ?'
+  ).all(...args, paging.limit, paging.offset).map(function (r) { return decorate(db, r, now, userId); });
+  return { rows, total };
 }
 
 function getRow(db, id, userId, now) {

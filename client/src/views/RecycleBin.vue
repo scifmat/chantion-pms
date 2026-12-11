@@ -3,7 +3,7 @@
     <div class="page-head">
       <div>
         <h2>回收站</h2>
-        <div class="muted">共 {{ rows.length }} 条</div>
+        <div class="muted">共 {{ total }} 条 · 已显示 {{ rows.length }} 条</div>
       </div>
     </div>
 
@@ -79,17 +79,26 @@
           <tr v-if="loading"><td colspan="5" class="empty">正在读取…</td></tr>
         </tbody>
       </table>
+      <LoadMore
+        :has-more="hasMore"
+        :loading="loadingMore"
+        :loaded="rows.length"
+        :total="total"
+        @load-more="loadMore"
+      />
     </div>
   </div>
 </template>
 
 <script setup>
 import { ref, reactive, watch } from 'vue'
-import { getRecycleItems, restoreRecycleItem, purgeRecycleItem } from '../api.js'
+import { getRecycleItemsPage, restoreRecycleItem, purgeRecycleItem } from '../api.js'
+import { usePagination } from '../composables/usePagination.js'
 import { isAdmin } from '../store/auth.js'
 import { toastSuccess, toastError, toastWarning } from '../utils/toast.js'
 import { confirmAction, confirmInput } from '../utils/confirm.js'
 import DateField from '../components/form/DateField.vue'
+import LoadMore from '../components/LoadMore.vue'
 
 const props = defineProps({ active: { type: Boolean, default: false } })
 
@@ -102,23 +111,17 @@ const tabs = [
 const emptyFilters = () => ({ q: '', from: '', to: '' })
 const tab = ref('project')
 const filters = reactive(emptyFilters())
-const rows = ref([])
-const loading = ref(false)
-const loadError = ref('')
+const {
+  rows, loading, error: loadError, hasMore, loadingMore, total,
+  load: pagerLoad, loadMore
+} = usePagination(getRecycleItemsPage)
 const loaded = ref(false)
 
 async function load() {
-  loading.value = true
-  loadError.value = ''
-  try {
-    rows.value = await getRecycleItems(Object.assign({ type: tab.value }, filters))
-  } catch (e) {
-    loadError.value = e.message
-  } finally {
-    loading.value = false
-  }
+  await pagerLoad(Object.assign({ type: tab.value }, filters))
 }
 function reset() { Object.assign(filters, emptyFilters()); load() }
+// 切换 Tab 等于换数据源：统一回到第 1 页，避免沿用其它类型的 offset
 function switchTab(next) { tab.value = next; load() }
 
 async function restore(r) {

@@ -69,6 +69,8 @@ jobs:
           node _test/scripts/test-date-input.mjs
           node _test/scripts/test-export-fields.mjs
           node _test/scripts/test-querybuilder.mjs
+          node _test/scripts/test-pagination-race.mjs
+          node _test/scripts/test-pagination.mjs
 
       # 集成测试：各自复制 fixture 到独立测试库并起独立后端。
       # 每个脚本使用互不冲突的固定端口，必须串行；CDP 浏览器测试依赖本地 Chrome，CI 不运行。

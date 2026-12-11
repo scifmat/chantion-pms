@@ -6,6 +6,7 @@ const express = require('express');
 const { db } = require('../db');
 const { requireLogin, requireAdmin } = require('../auth');
 const T = require('../tracking');
+const { parsePaging, respondPaged } = require('../pagination');
 
 const router = express.Router();
 router.use(requireLogin);
@@ -49,7 +50,10 @@ router.get('/summary', (req, res) => {
 router.get('/', (req, res) => {
   const now = T.nowText();
   T.syncActive(db, now);
-  res.json({ ok: true, data: T.listRows(db, req.query || {}, req.user.id, now) });
+  const paging = parsePaging(req.query);
+  const result = T.listRows(db, req.query || {}, req.user.id, now, paging);
+  if (paging) return respondPaged(res, result.rows, result.total, paging);
+  res.json({ ok: true, data: result });
 });
 
 // GET /api/trackings/:id —— 跟进详情（含跟进记录与复盘历史）

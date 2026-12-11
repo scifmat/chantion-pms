@@ -6,7 +6,7 @@ import { toastError } from './utils/toast.js'
 
 async function request(path, options = {}) {
   // silent401：刷新页面校验会话时用，失败只抛错不弹全局登录框（由调用方静默清态）
-  const { silent401, ...fetchOptions } = options
+  const { silent401, returnRaw, ...fetchOptions } = options
   const headers = { 'Content-Type': 'application/json' }
   if (auth.token) headers['Authorization'] = 'Bearer ' + auth.token
   if (fetchOptions.headers) Object.assign(headers, fetchOptions.headers)
@@ -33,7 +33,34 @@ async function request(path, options = {}) {
   const purePath = String(path || '').split('?')[0];
   // 跟进类写操作由各组件在成功后显式 bumpDataVersion()，避免同一操作重复触发静默刷新
   if (method !== 'GET' && /^\/(projects|archives|recycle)(\/|$)/.test(purePath)) bumpDataVersion();
-  return data.data
+  // returnRaw：分页请求需要顶层 total / hasMore，放过完整响应体；旧调用方仍拿到 data.data
+  return returnRaw ? data : data.data
+}
+
+/**
+ * 分页请求底座：在原有查询参数上追加 limit / offset，并把兼容响应拍平成统一结构。
+ * keys 为 null 时透传 params 的全部键（回收站按 type 查询各 Tab 不同字段）。
+ * 导出接口不经过这里，天然与分页参数隔离。
+ */
+async function pagedRequest(path, params, keys) {
+  const p = params || {}
+  const q = new URLSearchParams()
+  const list = keys || Object.keys(p)
+  list.forEach(function (k) {
+    if (k === 'limit' || k === 'offset') return
+    const v = p[k]
+    if (v !== undefined && v !== null && String(v).trim() !== '') q.set(k, String(v).trim())
+  })
+  q.set('limit', String(p.limit === undefined ? 20 : p.limit))
+  q.set('offset', String(p.offset === undefined ? 0 : p.offset))
+  const raw = await request(path + '?' + q.toString(), { returnRaw: true })
+  return {
+    list: Array.isArray(raw.data) ? raw.data : [],
+    total: Number(raw.total) || 0,
+    hasMore: !!raw.hasMore,
+    limit: Number(raw.limit) || 20,
+    offset: Number(raw.offset) || 0
+  }
 }
 
 const QUERY_KEYS = ['status', 'name', 'region', 'timeStart', 'timeEnd']
@@ -47,6 +74,11 @@ export function getProjects(params = {}) {
   })
   const s = q.toString()
   return request('/projects' + (s ? '?' + s : ''))
+}
+
+// 首页列表分页版：params 内可带 limit / offset，其余条件口径与 getProjects 完全一致
+export function getProjectsPage(params = {}) {
+  return pagedRequest('/projects', params, QUERY_KEYS)
 }
 
 /**
@@ -142,6 +174,10 @@ export function advancedQuery(params = {}) {
   return request('/projects/advanced' + (s ? '?' + s : ''))
 }
 
+export function advancedQueryPage(params = {}) {
+  return pagedRequest('/projects/advanced', params, ADV_QUERY_KEYS)
+}
+
 // 第 6 步独立信息档案：候选搜索（signal 用于 AbortController 取消过期请求）
 // exact=true 时按 name_norm 精确命中，供「选中单位名称后」的关联字段焦点候选使用
 export function searchArchives(type, q, signal, exact = false) {
@@ -161,6 +197,10 @@ export function getArchives(type, q = '', attribute = '') {
   if (s) u.set('q', s)
   if (a) u.set('attribute', a)
   return request('/archives?' + u.toString())
+}
+
+export function getArchivesPage(params = {}) {
+  return pagedRequest('/archives', params, ['type', 'q', 'attribute'])
 }
 
 // 档案编辑：名称改动会由后端在同一事务内同步所有关联项目
@@ -227,6 +267,9 @@ export function getRecycleItems(params = {}) {
   })
   return request('/recycle?' + u.toString())
 }
+export function getRecycleItemsPage(params = {}) {
+  return pagedRequest('/recycle', params, null)
+}
 export function restoreRecycleItem(type, id) {
   return request('/recycle/' + encodeURIComponent(type) + '/' + encodeURIComponent(id) + '/restore', { method: 'POST' })
 }
@@ -243,6 +286,9 @@ export function getTrackings(params = {}) {
   })
   const s = q.toString()
   return request('/trackings' + (s ? '?' + s : ''))
+}
+export function getTrackingsPage(params = {}) {
+  return pagedRequest('/trackings', params, ['stage', 'internal', 'status', 'owner', 'keyword'])
 }
 export function getTrackingSummary() {
   return request('/trackings/summary')
@@ -287,6 +333,9 @@ export function getOperationLogs(params = {}) {
   })
   const s = q.toString()
   return request('/operation-logs' + (s ? '?' + s : ''))
+}
+export function getOperationLogsPage(params = {}) {
+  return pagedRequest('/operation-logs', params, ['type', 'no', 'keyword', 'from', 'to'])
 }
 
 // 第 9 步：用户系统与权限控制 ------------------------------------------------

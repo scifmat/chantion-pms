@@ -3,7 +3,7 @@
     <div class="page-head">
       <div>
         <h2>项目跟进</h2>
-        <div class="muted">共 {{ rows.length }} 条 · 数据按当前登录人视角统计</div>
+        <div class="muted">共 {{ total }} 条 · 已显示 {{ rows.length }} 条 · 数据按当前登录人视角统计</div>
       </div>
       <div class="muted">{{ roleLabel }}</div>
     </div>
@@ -123,6 +123,13 @@
           <tr v-if="loading"><td colspan="8" class="empty">正在读取…</td></tr>
         </tbody>
       </table>
+      <LoadMore
+        :has-more="hasMore"
+        :loading="loadingMore"
+        :loaded="rows.length"
+        :total="total"
+        @load-more="loadMore"
+      />
     </div>
 
     <TrackingTimelineDialog v-if="timelineRow" :row="timelineRow" @close="timelineRow = null" />
@@ -137,7 +144,8 @@
 
 <script setup>
 import { ref, reactive, watch } from 'vue'
-import { getTrackings, getTrackingSummary, getUsers } from '../api.js'
+import { getTrackingsPage, getTrackingSummary, getUsers } from '../api.js'
+import { usePagination } from '../composables/usePagination.js'
 import { dataVersion } from '../store/dataVersion.js'
 import { roleLabel, auth, isAdmin } from '../store/auth.js'
 import { opts } from '../utils/options.js'
@@ -146,6 +154,7 @@ import { TRACK_STAGES, TRACK_INTERNAL, needsReview } from '../utils/tracking.js'
 import { toastError } from '../utils/toast.js'
 import TrackingTimelineDialog from '../components/tracking/TrackingTimelineDialog.vue'
 import TransferTrackingDialog from '../components/tracking/TransferTrackingDialog.vue'
+import LoadMore from '../components/LoadMore.vue'
 
 const emit = defineEmits(['go-detail'])
 const props = defineProps({ active: { type: Boolean, default: false } })
@@ -156,30 +165,27 @@ const internalOptions = Object.values(TRACK_INTERNAL)
 
 const emptyFilters = () => ({ stage: '', internal: '', status: '', owner: '', keyword: '' })
 const filters = reactive(emptyFilters())
-const rows = ref([])
 const summary = ref({ pending: 0, following: 0, ended_month: 0, won_month: 0, lost_month: 0 })
-const loading = ref(false)
-const loadError = ref('')
+// 顶部统计与底部列表用 Promise.all 同步返回，避免看板数字和表格行高低错位。
+// fetchPage 在首次查询、加载更多、静默刷新时都会被复用，口径一致。
+const {
+  rows, loading, error: loadError, hasMore, loadingMore, total,
+  load: pagerLoad, loadMore, resetState
+} = usePagination(async function (params) {
+  const [page, sum] = await Promise.all([
+    getTrackingsPage(params),
+    getTrackingSummary()
+  ])
+  summary.value = sum
+  return page
+}, { onError: function (msg) { toastError(msg || '读取跟进数据失败') } })
 const loaded = ref(false)
 const timelineRow = ref(null)
 const users = ref([])
 const transferOpen = ref(false)
 const transferRow = ref(null)
 
-async function load() {
-  loading.value = true
-  loadError.value = ''
-  try {
-    const [list, sum] = await Promise.all([getTrackings(filters), getTrackingSummary()])
-    rows.value = list
-    summary.value = sum
-  } catch (e) {
-    loadError.value = e.message
-    toastError(e.message || '读取跟进数据失败')
-  } finally {
-    loading.value = false
-  }
-}
+async function load(silent) { await pagerLoad(filters, { silent: !!silent }) }
 function reset() { Object.assign(filters, emptyFilters()); load() }
 
 function openTimeline(r) { timelineRow.value = Object.assign({}, r) }
@@ -200,7 +206,8 @@ async function openTransfer(r) {
 watch(function () { return props.active }, function (on) {
   if (on && !loaded.value) { loaded.value = true; load() }
 }, { immediate: true })
-watch(dataVersion, function () { if (props.active && loaded.value) load() })
+// 数据变更后静默重置回前 20 条，不保持深度加载
+watch(dataVersion, function () { if (props.active && loaded.value) load(true) })
 
 // 账号切换（退出后换人登录）：立即丢弃上一人的数据并重新拉取，不依赖 F5
 watch([
@@ -208,7 +215,7 @@ watch([
   function () { return auth.token || '' }
 ], function () {
   loaded.value = false
-  rows.value = []
+  resetState()
   summary.value = { pending: 0, following: 0, ended_month: 0, won_month: 0, lost_month: 0 }
   Object.assign(filters, emptyFilters())
   timelineRow.value = null

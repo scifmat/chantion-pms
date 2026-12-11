@@ -1,6 +1,7 @@
 const express = require('express');
 const { db, nowText } = require('../db');
 const { buildHomeWhere, buildAdvancedWhere, ADV_COLUMNS } = require('../queryBuilder');
+const { parsePaging, selectPage, respondPaged } = require('../pagination');
 const { mergeDetail } = require('../detail');
 const { deriveFromDetail, normalizeDetailAmounts } = require('../derive');
 const { upsertArchives } = require('../archive');
@@ -129,10 +130,19 @@ function constraintError(err) {
 router.get('/', (req, res) => {
   const { where, args } = buildHomeWhere(req.query || {});
   // 全局默认排序：最近更新在前；同一秒内多次保存用 version 决定先后（version 每次编辑 +1）
-  const sql = 'SELECT ' + LIST_COLUMNS + ' FROM projects' +
-    (where.length ? ' WHERE ' + where.join(' AND ') : '') +
-    ' ORDER BY updated_at DESC, version DESC, row_id DESC';
-  const rows = db.prepare(sql).all(...args);
+  const order = 'ORDER BY updated_at DESC, version DESC, row_id DESC';
+  const paging = parsePaging(req.query);
+  let rows, total;
+  if (paging) {
+    const page = selectPage(db, {
+      from: 'projects', select: LIST_COLUMNS, where, args, order, paging
+    });
+    rows = page.rows;
+    total = page.total;
+  } else {
+    const whereSql = where.length ? ' WHERE ' + where.join(' AND ') : '';
+    rows = db.prepare('SELECT ' + LIST_COLUMNS + ' FROM projects' + whereSql + ' ' + order).all(...args);
+  }
   // 跟进标记一次查询补齐：不改 queryBuilder / 导出口径，也不影响未跟进项目
   const flags = T.getFlags(db, rows.map(function (r) { return r.row_id; }));
   rows.forEach(function (r) {
@@ -141,6 +151,7 @@ router.get('/', (req, res) => {
       tracking_internal: '', tracking_stage: '', tracking_review_required: false
     });
   });
+  if (paging) return respondPaged(res, rows, total, paging);
   res.json({ ok: true, data: rows });
 });
 
@@ -162,9 +173,16 @@ router.get('/check-no', (req, res) => {
 router.get('/advanced', (req, res) => {
   const { where, args } = buildAdvancedWhere(req.query || {});
   // 与首页列表同口径：updated_at 倒序，最近更新的项目排在最前
-  const sql = 'SELECT ' + ADV_COLUMNS + ' FROM projects' +
-    (where.length ? ' WHERE ' + where.join(' AND ') : '') +
-    ' ORDER BY updated_at DESC, version DESC, row_id DESC';
+  const order = 'ORDER BY updated_at DESC, version DESC, row_id DESC';
+  const paging = parsePaging(req.query);
+  if (paging) {
+    const page = selectPage(db, {
+      from: 'projects', select: ADV_COLUMNS, where, args, order, paging
+    });
+    return respondPaged(res, page.rows, page.total, paging);
+  }
+  const whereSql = where.length ? ' WHERE ' + where.join(' AND ') : '';
+  const sql = 'SELECT ' + ADV_COLUMNS + ' FROM projects' + whereSql + ' ' + order;
   res.json({ ok: true, data: db.prepare(sql).all(...args) });
 });
 

@@ -8,6 +8,7 @@ const { db, nowText } = require('../db');
 const { requireAdmin } = require('../auth');
 const { TABLES, normName, countReferences } = require('../archive');
 const { writeLog } = require('../operation');
+const { parsePaging, selectPage, respondPaged } = require('../pagination');
 const { replaceProjectWinners } = require('../winners');
 const { invalidateGlobalCache } = require('../globalStats');
 const T = require('../tracking');
@@ -60,8 +61,19 @@ router.get('/', (req, res) => {
   const cols = c.key === 'project'
     ? 'row_id AS id, project_no, project_name, detail, award_amount_fen, deleted_at, updated_at'
     : 'id, name, original_name, deleted_at';
-  const rows = db.prepare('SELECT ' + cols + ' FROM ' + c.table +
-    ' WHERE ' + where.join(' AND ') + ' ORDER BY deleted_at DESC, id DESC').all(...args);
+  const order = 'ORDER BY deleted_at DESC, id DESC';
+  const paging = parsePaging(req.query);
+  let rows, total;
+  if (paging) {
+    const page = selectPage(db, {
+      from: c.table, select: cols, where, args, order, paging
+    });
+    rows = page.rows;
+    total = page.total;
+  } else {
+    rows = db.prepare('SELECT ' + cols + ' FROM ' + c.table +
+      ' WHERE ' + where.join(' AND ') + ' ' + order).all(...args);
+  }
 
   const flags = T.getFlags(db, c.key === 'project' ? rows.map(function (r) { return r.id; }) : []);
   const data = rows.map(function (row) {
@@ -81,6 +93,7 @@ router.get('/', (req, res) => {
       ref_count: countReferences(db, c, original)
     };
   });
+  if (paging) return respondPaged(res, data, total, paging);
   res.json({ ok: true, data: data });
 });
 
